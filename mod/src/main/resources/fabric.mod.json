@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1, "id": "rosrobot", "version": "2.0.0",
+  "name": "ROS 2 Robot", "description": "Four independent wheel motors and simulated ROS sensors",
+  "environment": "*", "license": "MIT",
+  "entrypoints": {"main": ["dev.rosrobot.RosRobotMod"], "client": ["dev.rosrobot.RobotClient"]},
+  "depends": {"fabricloader": ">=0.20.0", "minecraft": "1.20.1", "java": ">=27", "fabric-api": "*"}
+}
