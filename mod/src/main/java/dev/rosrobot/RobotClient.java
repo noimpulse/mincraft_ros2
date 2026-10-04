@@ -33,6 +33,14 @@ public final class RobotClient implements ClientModInitializer {
         @Override public void render(RobotEntity r,float yaw,float delta,MatrixStack m,VertexConsumerProvider provider,int light) {
             VertexConsumer v=provider.getBuffer(RenderLayer.getEntityCutoutNoCull(TEX));m.push();m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw-90));
             box(m,v,light,0x202b3a,0,.32f,0,.96f,.18f,.64f);
+            box(m,v,light,0x287d88,-.03f,.45f,0,.82f,.18f,.60f);
+            box(m,v,light,0x4ce1cf,0,.55f,0,.76f,.025f,.52f);
+            box(m,v,light,0x151d2b,.12f,.60f,0,.38f,.10f,.40f);
+            for(float s:new float[]{-.31f,.31f}) {
+                box(m,v,light,0x182331,0,.43f,s,.98f,.05f,.055f);
+                box(m,v,light,0x8298a8,.36f,.24f,s,.07f,.07f,.22f);box(m,v,light,0x8298a8,-.36f,.24f,s,.07f,.07f,.22f);
+            }
+            box(m,v,light,0x151d2b,.52f,.28f,0,.09f,.10f,.80f);box(m,v,light,0x151d2b,-.52f,.28f,0,.09f,.10f,.80f);
             m.pop();super.render(r,yaw,delta,m,provider,light);
         }
         @Override public Identifier getTexture(RobotEntity r) { return TEX; }
