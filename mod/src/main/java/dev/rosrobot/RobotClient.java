@@ -30,6 +30,16 @@ public final class RobotClient implements ClientModInitializer {
             quad(m,v,l,c,0,0,1,x,y,Z,x,Y,Z,X,Y,Z,X,y,Z);
             quad(m,v,l,c,0,0,-1,x,y,z,X,y,z,X,Y,z,x,Y,z);
         }
+        private void wheel(MatrixStack m,VertexConsumer v,int l,float phase) {
+            m.multiply(RotationAxis.POSITIVE_Z.rotation(-phase));
+            for(int i=0;i<20;i++) {
+                double a=i*2*Math.PI/20,b=(i+1)*2*Math.PI/20;
+                float x=(float)Math.cos(a)*.2f,y=(float)Math.sin(a)*.2f,X=(float)Math.cos(b)*.2f,Y=(float)Math.sin(b)*.2f;
+                quad(m,v,l,i%2==0?0x202831:0x34404b,(float)Math.cos(a),(float)Math.sin(a),0,x,y,-.09f,X,Y,-.09f,X,Y,.09f,x,y,.09f);
+                for(float side:new float[]{-.091f,.091f})quad(m,v,l,i%5==0?0x32c8c0:0x596573,0,0,Math.signum(side),0,0,side,x*.7f,y*.7f,side,X*.7f,Y*.7f,side,0,0,side);
+            }
+            box(m,v,l,0xb7cad8,0,0,0,.10f,.10f,.20f);
+        }
         @Override public void render(RobotEntity r,float yaw,float delta,MatrixStack m,VertexConsumerProvider provider,int light) {
             VertexConsumer v=provider.getBuffer(RenderLayer.getEntityCutoutNoCull(TEX));m.push();m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw-90));
             box(m,v,light,0x202b3a,0,.32f,0,.96f,.18f,.64f);
@@ -40,6 +50,7 @@ public final class RobotClient implements ClientModInitializer {
                 box(m,v,light,0x182331,0,.43f,s,.98f,.05f,.055f);
                 box(m,v,light,0x8298a8,.36f,.24f,s,.07f,.07f,.22f);box(m,v,light,0x8298a8,-.36f,.24f,s,.07f,.07f,.22f);
             }
+            for(int i=0;i<4;i++) { m.push();m.translate(i<2?.36:-.36,.20,i%2==0?-.42:.42);wheel(m,v,light,r.phase(i));m.pop(); }
             box(m,v,light,0x151d2b,.52f,.28f,0,.09f,.10f,.80f);box(m,v,light,0x151d2b,-.52f,.28f,0,.09f,.10f,.80f);
             m.pop();super.render(r,yaw,delta,m,provider,light);
         }
