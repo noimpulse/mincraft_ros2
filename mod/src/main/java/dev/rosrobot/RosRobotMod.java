@@ -11,6 +11,8 @@ import java.util.UUID;
 import static net.minecraft.server.command.CommandManager.literal;
 
 public final class RosRobotMod implements ModInitializer {
+    public static final net.minecraft.block.Block LIGHT = Registry.register(Registries.BLOCK,
+        new Identifier("rosrobot","headlight_air"),new HeadlightBlock());
     public static final EntityType<RobotEntity> ROBOT = Registry.register(Registries.ENTITY_TYPE,
         new Identifier("rosrobot", "robot"), FabricEntityTypeBuilder.<RobotEntity>create(SpawnGroup.MISC,
             RobotEntity::new).dimensions(EntityDimensions.fixed(1.1f, 0.8f)).trackRangeBlocks(96)

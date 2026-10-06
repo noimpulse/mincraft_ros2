@@ -52,6 +52,11 @@ public final class RobotClient implements ClientModInitializer {
             }
             for(int i=0;i<4;i++) { m.push();m.translate(i<2?.36:-.36,.20,i%2==0?-.42:.42);wheel(m,v,light,r.phase(i));m.pop(); }
             box(m,v,light,0x151d2b,.52f,.28f,0,.09f,.10f,.80f);box(m,v,light,0x151d2b,-.52f,.28f,0,.09f,.10f,.80f);
+            for(float s:new float[]{-.22f,.22f}) {
+                box(m,v,light,0x151d2b,.46f,.46f,s,.12f,.15f,.15f);
+                box(m,v,r.headlights()?15728880:light,r.headlights()?0xfff4bb:0x8f9da4,.53f,.46f,s,.02f,.10f,.11f);
+                box(m,v,light,0xc43143,-.49f,.42f,s,.025f,.08f,.12f);
+            }
             m.pop();super.render(r,yaw,delta,m,provider,light);
         }
         @Override public Identifier getTexture(RobotEntity r) { return TEX; }
