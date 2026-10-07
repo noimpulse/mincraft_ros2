@@ -43,6 +43,8 @@ public final class RobotClient implements ClientModInitializer {
         @Override public void render(RobotEntity r,float yaw,float delta,MatrixStack m,VertexConsumerProvider provider,int light) {
             VertexConsumer v=provider.getBuffer(RenderLayer.getEntityCutoutNoCull(TEX));m.push();m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw-90));
             box(m,v,light,0x202b3a,0,.32f,0,.96f,.18f,.64f);
+            box(m,v,light,0x101820,.30f,.15f,0,.10f,.06f,.08f);
+            box(m,v,15728880,0xe34358,.30f,.115f,0,.04f,.01f,.04f);
             box(m,v,light,0x287d88,-.03f,.45f,0,.82f,.18f,.60f);
             box(m,v,light,0x4ce1cf,0,.55f,0,.76f,.025f,.52f);
             box(m,v,light,0x151d2b,.12f,.60f,0,.38f,.10f,.40f);
