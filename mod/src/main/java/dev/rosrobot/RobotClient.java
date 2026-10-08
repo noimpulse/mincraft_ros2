@@ -1,16 +1,43 @@
 package dev.rosrobot;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.minecraft.client.*;
+import net.minecraft.client.option.*;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.render.*;
 import net.minecraft.client.render.entity.*;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.RotationAxis;
+import org.lwjgl.glfw.GLFW;
 
 public final class RobotClient implements ClientModInitializer {
+    private RobotEntity camera;
+    private Perspective previous;
     @Override public void onInitializeClient() {
         EntityRendererRegistry.register(RosRobotMod.ROBOT,Renderer::new);
+        var key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.rosrobot.camera",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_R,"category.rosrobot"));
+        ClientTickEvents.END_CLIENT_TICK.register(client->{
+            if(camera!=null && (client.world==null || camera.isRemoved() || client.player==null))exit(client);
+            while(key.wasPressed()) {
+                if(camera!=null) { exit(client); continue; }
+                if(client.world==null || client.player==null)continue;
+                RobotEntity nearest=null;double best=24*24;
+                for(var r:client.world.getEntitiesByClass(RobotEntity.class,client.player.getBoundingBox().expand(24),r->true)) {
+                    double d=r.squaredDistanceTo(client.player);if(d<best) { best=d;nearest=r; }
+                }
+                if(nearest!=null) {
+                    previous=client.options.getPerspective();camera=nearest;
+                    client.options.setPerspective(Perspective.FIRST_PERSON);client.setCameraEntity(camera);
+                    client.player.sendMessage(Text.literal("Robot FPV | R: exit | control from ROS / Studio"),true);
+                } else client.player.sendMessage(Text.literal("No robot within 24 blocks"),true);
+            }
+        });
     }
+    private void exit(MinecraftClient c) { c.setCameraEntity(c.player);if(previous!=null)c.options.setPerspective(previous);camera=null; }
     private static final class Renderer extends EntityRenderer<RobotEntity> {
         private static final Identifier TEX=new Identifier("rosrobot","textures/entity/white.png");
         Renderer(EntityRendererFactory.Context c) { super(c);shadowRadius=.6f; }
@@ -41,6 +68,7 @@ public final class RobotClient implements ClientModInitializer {
             box(m,v,l,0xb7cad8,0,0,0,.10f,.10f,.20f);
         }
         @Override public void render(RobotEntity r,float yaw,float delta,MatrixStack m,VertexConsumerProvider provider,int light) {
+            if(MinecraftClient.getInstance().getCameraEntity()==r && MinecraftClient.getInstance().options.getPerspective()==Perspective.FIRST_PERSON)return;
             VertexConsumer v=provider.getBuffer(RenderLayer.getEntityCutoutNoCull(TEX));m.push();m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw-90));
             box(m,v,light,0x202b3a,0,.32f,0,.96f,.18f,.64f);
             box(m,v,light,0x101820,.30f,.15f,0,.10f,.06f,.08f);
