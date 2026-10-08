@@ -16,6 +16,7 @@ public final class RobotEntity extends Entity {
     public RobotEntity(EntityType<? extends RobotEntity> type, World world) { super(type, world); }
     @Override protected void initDataTracker() { for (var p : PHASE) dataTracker.startTracking(p, 0f); dataTracker.startTracking(LIGHTS,false); }
     public boolean headlights() { return dataTracker.get(LIGHTS); }
+    @Override protected float getEyeHeight(EntityPose pose, EntityDimensions dimensions) { return .74f; }
     public float phase(int wheel) { return dataTracker.get(PHASE.get(wheel)); }
     @Override protected void readCustomDataFromNbt(NbtCompound nbt) {}
     @Override protected void writeCustomDataToNbt(NbtCompound nbt) {}
