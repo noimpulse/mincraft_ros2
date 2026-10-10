@@ -22,7 +22,17 @@ public final class DriveDynamics {
     public void step(double[] target, boolean[] contacts, Surface[] surfaces, double pitch, double roll) {
         for(int i=0;i<4;i++) {
             double desired=Drive.clamp(target[i]);
-            controlVoltage[i]=VOLTAGE*desired/NO_LOAD_SPEED;
+            long count=Math.round(position[i]*Drive.ENCODER_CPR/(2*Math.PI));
+            double measured=(count-measuredCount[i])*(2*Math.PI/Drive.ENCODER_CPR)/Drive.DT;
+            measuredCount[i]=count;
+            double error=desired-measured;
+            // Zero speed shorts the H-bridge: back-EMF braking, never an artificial velocity reset.
+            if(Math.abs(desired)<.001) { integral[i]=0;controlVoltage[i]=0;continue; }
+            double output=VOLTAGE*desired/NO_LOAD_SPEED+2*error+4*integral[i];
+            if(Math.abs(output)<VOLTAGE || Math.signum(error)!=Math.signum(output))
+                integral[i]=clamp(integral[i]+error*Drive.DT,-3,3);
+            double requested=clamp(VOLTAGE*desired/NO_LOAD_SPEED+2*error+4*integral[i],-VOLTAGE,VOLTAGE);
+            controlVoltage[i]+=clamp(requested-controlVoltage[i],-36*Drive.DT,36*Drive.DT);
         }
         double dt=Drive.DT/SUBSTEPS;
         for(int step=0;step<SUBSTEPS;step++) integrate(contacts,surfaces,pitch,roll,dt);
