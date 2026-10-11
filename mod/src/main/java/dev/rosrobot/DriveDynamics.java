@@ -56,7 +56,9 @@ public final class DriveDynamics {
                 double normal=normalTotal*weights[i]/weightSum;
                 double limit=material.friction()*normal;
                 longitudinalDeflection[i]+=slip[i]*dt;
+                lateralDeflection[i]+=pointLateral*dt;
                 fx=TYRE_STIFFNESS*longitudinalDeflection[i]+35*slip[i];
+                fy=-LATERAL_STIFFNESS*lateralDeflection[i]-40*pointLateral;
                 double demand=Math.hypot(fx,fy);
                 if(demand>limit && demand>0) {
                     fx*=limit/demand;fy*=limit/demand;
