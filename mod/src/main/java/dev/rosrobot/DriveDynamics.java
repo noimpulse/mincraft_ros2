@@ -41,7 +41,10 @@ public final class DriveDynamics {
     private void integrate(boolean[] contacts, Surface[] surfaces, double pitch, double roll, double dt) {
         double[] weights=new double[4];double weightSum=0;
         for(int i=0;i<4;i++) if(contacts[i]) {
-            weights[i]=.25;
+            double front=i<2?1:-1, left=i%2==0?1:-1;
+            // Longitudinal/lateral load transfer; normalize over supported wheels.
+            weights[i]=Math.max(.01,.25-front*longitudinalAcceleration*COM_HEIGHT/(2*WHEELBASE*GRAVITY)
+                -left*lateralAcceleration*COM_HEIGHT/(2*Drive.TRACK*GRAVITY));
             weightSum+=weights[i];
         }
         double fxTotal=0,fyTotal=0,moment=0;
@@ -81,8 +84,8 @@ public final class DriveDynamics {
         fyTotal-=.147*lateral*Math.abs(lateral);
         longitudinalAcceleration=fxTotal/MASS;
         lateralAcceleration=fyTotal/MASS;
-        double slopeForward=0;
-        double slopeLateral=0;
+        double slopeForward=weightSum>0?-GRAVITY*Math.sin(pitch):0;
+        double slopeLateral=weightSum>0?-GRAVITY*Math.sin(roll):0;
         double oldForward=forward;
         forward+=(longitudinalAcceleration+slopeForward+angular*lateral)*dt;
         lateral+=(lateralAcceleration+slopeLateral-angular*oldForward)*dt;
