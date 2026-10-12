@@ -89,6 +89,11 @@ public final class RobotEntity extends Entity {
         ay=(-(nx-vx)*sn+(ny-vy)*cs)/Drive.DT;
         az=(nz-vz)/Drive.DT + 9.81;
         vx=nx; vy=ny; vz=nz; omega=turn;
+        if(horizontalCollision) {
+            bumperUntil=age+5;
+            drive.collide(nx*cs+ny*sn,-nx*sn+ny*cs);
+        }
+        bumper=age<bumperUntil;
     }
     private static double terrainSlope(double a,double b,double c,double d,double span) {
         double first=meanHeight(a,b),second=meanHeight(c,d);
