@@ -44,6 +44,9 @@ public final class RobotEntity extends Entity {
     @Override public void tick() {
         super.tick();
         if (getWorld().isClient) return;
+        BridgeServer.Command c = RosRobotMod.bridge == null ? null : RosRobotMod.bridge.command;
+        boolean valid = c != null && getUuid().equals(RosRobotMod.active) && c.robot().equals(getUuid())
+            && System.nanoTime() - c.received() < 500_000_000L;
         boolean[] contacts=new boolean[4];
         Surface[] surfaces=new Surface[4];
         double[] heights={Double.NaN,Double.NaN,Double.NaN,Double.NaN};
@@ -65,7 +68,7 @@ public final class RobotEntity extends Entity {
         }
         double pitch=terrainSlope(heights[0],heights[1],heights[2],heights[3],DriveDynamics.WHEELBASE);
         double roll=terrainSlope(heights[0],heights[2],heights[1],heights[3],Drive.TRACK);
-        drive.step(new double[4],contacts,surfaces,pitch,roll);
+        drive.step(valid?c.wheels():new double[4],contacts,surfaces,pitch,roll);
         for(int i=0;i<4;i++) {
             long count=Math.round(position[i]*ENCODER_CPR/(2*Math.PI));
             encoderVelocity[i]=(count-encoderTicks[i])*(2*Math.PI/ENCODER_CPR)/Drive.DT;
@@ -90,10 +93,10 @@ public final class RobotEntity extends Entity {
         az=(nz-vz)/Drive.DT + 9.81;
         vx=nx; vy=ny; vz=nz; omega=turn;
         if(horizontalCollision) {
-            bumperUntil=age+5;
+            bumperUntil=RosRobotMod.ticks+5;
             drive.collide(nx*cs+ny*sn,-nx*sn+ny*cs);
         }
-        bumper=age<bumperUntil;
+        bumper=RosRobotMod.ticks<bumperUntil;
     }
     private static double terrainSlope(double a,double b,double c,double d,double span) {
         double first=meanHeight(a,b),second=meanHeight(c,d);
@@ -117,5 +120,29 @@ public final class RobotEntity extends Entity {
         double limit=obstacle==null?6:obstacle;
         for(double d=1;d<limit;d+=1.5) out.add(BlockPos.ofFloored(getX()+Math.cos(heading())*d,getY()+.6,getZ()-Math.sin(heading())*d));
         return out;
+    }
+    public JsonObject snapshot() {
+        JsonObject j=new JsonObject();
+        j.addProperty("v",1); j.addProperty("type","telemetry"); j.addProperty("robot",getUuidAsString());
+        j.addProperty("tick",RosRobotMod.ticks); j.addProperty("time",RosRobotMod.ticks*Drive.DT);
+        j.addProperty("dimension",getWorld().getRegistryKey().getValue().toString());
+        j.add("accel",RosRobotMod.JSON.toJsonTree(new double[]{ax,ay,az}));
+        double[] encoded=new double[4];
+        for(int i=0;i<4;i++) encoded[i]=encoderTicks[i]*(2*Math.PI/ENCODER_CPR);
+        j.add("wheel_position",RosRobotMod.JSON.toJsonTree(encoded));
+        j.add("wheel_velocity",RosRobotMod.JSON.toJsonTree(encoderVelocity));
+        j.add("encoder_ticks",RosRobotMod.JSON.toJsonTree(encoderTicks));
+        j.addProperty("encoder_cpr",ENCODER_CPR);
+        j.add("orientation",RosRobotMod.JSON.toJsonTree(new double[]{0,0,Math.sin(heading()/2),Math.cos(heading()/2)}));
+        j.add("angular_velocity",RosRobotMod.JSON.toJsonTree(new double[]{0,0,omega}));
+        JsonArray scan=new JsonArray();
+        for(int i=0;i<360;i++) scan.add(JsonNull.INSTANCE);
+        j.add("scan",scan);
+        j.add("front_range",JsonNull.INSTANCE);
+        j.addProperty("bumper",bumper);
+        j.addProperty("headlights",headlights());
+        j.addProperty("mod_version","2.0.0");
+        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,encoder_ticks,force_dynamics");
+        return j;
     }
 }
