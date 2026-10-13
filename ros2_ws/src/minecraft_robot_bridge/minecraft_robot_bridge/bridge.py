@@ -1,0 +1,162 @@
+import math
+import json
+import time
+import rclpy
+from rclpy.clock import Clock, ClockType
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from builtin_interfaces.msg import Time
+from geometry_msgs.msg import TransformStamped
+from nav_msgs.msg import Odometry
+from rosgraph_msgs.msg import Clock as ClockMessage
+from sensor_msgs.msg import LaserScan, Imu, JointState, Range
+from std_msgs.msg import Float64, Float64MultiArray, Bool, String, Int64MultiArray, Int32
+from tf2_ros import TransformBroadcaster
+from .protocol import WHEELS
+from .transport import Transport
+from .control import EncoderOdometry
+from .commands import Commands, decode_request
+
+def quaternion(q, yaw):
+    q.z = math.sin(yaw / 2)
+    q.w = math.cos(yaw / 2)
+
+class Bridge(Node):
+
+    def __init__(self):
+        super().__init__('bridge')
+        host = self.declare_parameter('host', 'auto').value
+        port = self.declare_parameter('port', 8765).value
+        timeout = self.declare_parameter('command_timeout', 0.5).value
+        self.publish_clock = self.declare_parameter('publish_clock', True).value
+        self.transport = Transport(host, port, timeout)
+        self.commands = Commands(self.transport)
+        self.latest = None
+        self.received = 0.0
+        self.identity = None
+        self.simtime = 0.0
+        self.encoder = EncoderOdometry()
+        self.subscriptions_kept = [self.create_subscription(Float64, f'wheels/{name}/command', lambda msg, i=i: self.one_wheel(i, msg), 10) for i, name in enumerate(WHEELS)]
+        self.subscriptions_kept.append(self.create_subscription(Float64MultiArray, 'wheel_commands', self.all_wheels, 10))
+        self.subscriptions_kept.extend([self.create_subscription(String, 'command', self.command, 10), self.create_subscription(Bool, 'headlights/command', self.lights, 10)])
+        self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
+        self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
+        self.status_pub = self.create_publisher(String, 'status', 10)
+        self.telemetry_pub = self.create_publisher(String, 'telemetry', qos_profile_sensor_data)
+        self.result_pub = self.create_publisher(String, 'command_result', 10)
+        self.clock_pub = self.create_publisher(ClockMessage, '/clock', 10) if self.publish_clock else None
+        self.tf = TransformBroadcaster(self)
+        self.last_status = None
+        self.timer = self.create_timer(0.02, self.poll, clock=Clock(clock_type=ClockType.SYSTEM_TIME))
+        self.transport.start()
+
+    def one_wheel(self, index, msg):
+        try:
+            self.transport.set(index, msg.data)
+        except ValueError as ex:
+            self.get_logger().warning(str(ex))
+
+    def all_wheels(self, msg):
+        try:
+            self.transport.set_all(list(msg.data))
+        except ValueError as ex:
+            self.get_logger().warning(str(ex))
+
+    def lights(self, msg):
+        with self.transport.lock:
+            self.transport.headlights = msg.data
+
+    def publish_result(self, value):
+        if value:
+            msg = String()
+            msg.data = json.dumps(value)
+            self.result_pub.publish(msg)
+
+    def command(self, msg):
+        try:
+            request = decode_request(msg.data)
+            value = self.commands.execute(request, self.latest, self.received, time.monotonic())
+            self.publish_result(value)
+        except (ValueError, TypeError) as ex:
+            self.get_logger().warning(str(ex))
+
+    def poll(self):
+        state = self.transport.status
+        if state != self.last_status:
+            self.get_logger().info(state)
+            self.last_status = state
+            msg = String()
+            msg.data = state
+            self.status_pub.publish(msg)
+        d = self.transport.pop()
+        if d is None:
+            return
+        identity = (d['robot'], d.get('dimension'), self.transport.generation)
+        if identity != self.identity or d['time'] < self.simtime:
+            self.encoder = EncoderOdometry()
+            self.identity = identity
+        dt = d['time'] - self.simtime
+        self.simtime = d['time']
+        self.latest = d
+        self.received = time.monotonic()
+        self.encoder.update(d['wheel_position'], dt)
+        d['encoder_pose'] = list(self.encoder.pose)
+        telemetry = String()
+        telemetry.data = json.dumps(d, allow_nan=False)
+        self.telemetry_pub.publish(telemetry)
+        status = String()
+        status.data = state + ' dimension=' + d.get('dimension', 'unknown') + ' features=' + d.get('protocol_features', 'legacy_mod')
+        self.status_pub.publish(status)
+        if self.publish_clock:
+            ns = round(d['time'] * 1000000000.0)
+            stamp = Time(sec=ns // 1000000000, nanosec=ns % 1000000000)
+            c = ClockMessage()
+            c.clock = stamp
+            self.clock_pub.publish(c)
+        else:
+            stamp = self.get_clock().now().to_msg()
+        x, y, yaw = self.encoder.pose
+        z = 0.0
+        linear, w = self.encoder.velocity
+        odom = Odometry()
+        odom.header.stamp = stamp
+        odom.header.frame_id = 'odom'
+        odom.child_frame_id = 'base_link'
+        odom.pose.pose.position.x = x
+        odom.pose.pose.position.y = y
+        odom.pose.pose.position.z = z
+        quaternion(odom.pose.pose.orientation, yaw)
+        odom.twist.twist.linear.x = linear
+        odom.twist.twist.angular.z = w
+        self.odom_pub.publish(odom)
+        tf = TransformStamped()
+        tf.header = odom.header
+        tf.child_frame_id = 'base_link'
+        tf.transform.translation.x = x
+        tf.transform.translation.y = y
+        tf.transform.translation.z = z
+        tf.transform.rotation = odom.pose.pose.orientation
+        self.tf.sendTransform(tf)
+        joint = JointState()
+        joint.header.stamp = stamp
+        joint.header.frame_id = 'base_link'
+        joint.name = [name + '_wheel_joint' for name in WHEELS]
+        joint.position = [float(x) for x in d['wheel_position']]
+        joint.velocity = [float(x) for x in d['wheel_velocity']]
+        self.joint_pub.publish(joint)
+
+    def destroy_node(self):
+        self.transport.close()
+        return super().destroy_node()
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = Bridge()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
