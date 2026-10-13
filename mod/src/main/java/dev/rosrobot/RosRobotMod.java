@@ -58,6 +58,17 @@ public final class RosRobotMod implements ModInitializer {
                     s.getWorld().spawnEntity(robot); active = robot.getUuid();
                     s.sendFeedback(() -> Text.literal("ROS robot: " + active), false); return 1;
                 }))
+                .then(literal("select").executes(ctx -> {
+                    var s = ctx.getSource();
+                    RobotEntity best = null; double distance = 256;
+                    for (RobotEntity r : s.getWorld().getEntitiesByType(ROBOT, r -> true)) {
+                        double d = r.getPos().squaredDistanceTo(s.getPosition());
+                        if (d < distance) { distance = d; best = r; }
+                    }
+                    if (best == null) { s.sendError(Text.literal("No robot within 16 blocks")); return 0; }
+                    active = best.getUuid();
+                    s.sendFeedback(() -> Text.literal("Active: " + active), false); return 1;
+                }))
                 .then(literal("status").executes(ctx -> {
                     RobotEntity r = find(ctx.getSource().getServer());
                     ctx.getSource().sendFeedback(() -> Text.literal(r == null ? "No loaded robot" : "Active: " + r.getUuid()), false);
