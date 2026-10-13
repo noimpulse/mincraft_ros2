@@ -1,0 +1,166 @@
+<?xml version="1.0"?>
+<robot name="minecraft_robot">
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0.4" />
+      <geometry>
+        <box size="1.0 0.7 0.28" />
+      </geometry>
+      <material name="body">
+        <color rgba="0.12 0.38 0.43 1" />
+      </material>
+    </visual>
+    <visual name="studio_trim">
+      <origin xyz="0 0 0.55" />
+      <geometry>
+        <box size="0.76 0.52 0.025" />
+      </geometry>
+      <material name="studio_trim">
+        <color rgba="0.15 0.88 0.79 1" />
+      </material>
+    </visual>
+    <visual name="camera">
+      <origin xyz="0.12 0 0.6" />
+      <geometry>
+        <box size="0.38 0.4 0.1" />
+      </geometry>
+      <material name="camera">
+        <color rgba="0.07 0.1 0.16 1" />
+      </material>
+    </visual>
+    <visual name="front_bumper">
+      <origin xyz="0.52 0 0.28" />
+      <geometry>
+        <box size="0.09 0.8 0.1" />
+      </geometry>
+      <material name="front_bumper">
+        <color rgba="0.07 0.1 0.14 1" />
+      </material>
+    </visual>
+    <visual name="rear_bumper">
+      <origin xyz="-0.52 0 0.28" />
+      <geometry>
+        <box size="0.09 0.8 0.1" />
+      </geometry>
+      <material name="rear_bumper">
+        <color rgba="0.07 0.1 0.14 1" />
+      </material>
+    </visual>
+    <visual name="left_headlight">
+      <origin xyz="0.53 0.22 0.46" />
+      <geometry>
+        <box size="0.02 0.11 0.1" />
+      </geometry>
+      <material name="left_headlight">
+        <color rgba="1 0.95 0.73 1" />
+      </material>
+    </visual>
+    <visual name="right_headlight">
+      <origin xyz="0.53 -0.22 0.46" />
+      <geometry>
+        <box size="0.02 0.11 0.1" />
+      </geometry>
+      <material name="right_headlight">
+        <color rgba="1 0.95 0.73 1" />
+      </material>
+    </visual>
+  </link>
+  <link name="front_left_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0" />
+      <geometry>
+        <cylinder radius="0.2" length="0.18" />
+      </geometry>
+      <material name="wheel">
+        <color rgba="0.08 0.08 0.08 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="front_left_wheel_joint" type="continuous">
+    <parent link="base_link" />
+    <child link="front_left_wheel_link" />
+    <origin xyz="0.36 0.42 0.2" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="front_right_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0" />
+      <geometry>
+        <cylinder radius="0.2" length="0.18" />
+      </geometry>
+      <material name="wheel">
+        <color rgba="0.08 0.08 0.08 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="front_right_wheel_joint" type="continuous">
+    <parent link="base_link" />
+    <child link="front_right_wheel_link" />
+    <origin xyz="0.36 -0.42 0.2" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="rear_left_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0" />
+      <geometry>
+        <cylinder radius="0.2" length="0.18" />
+      </geometry>
+      <material name="wheel">
+        <color rgba="0.08 0.08 0.08 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="rear_left_wheel_joint" type="continuous">
+    <parent link="base_link" />
+    <child link="rear_left_wheel_link" />
+    <origin xyz="-0.36 0.42 0.2" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="rear_right_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0" />
+      <geometry>
+        <cylinder radius="0.2" length="0.18" />
+      </geometry>
+      <material name="wheel">
+        <color rgba="0.08 0.08 0.08 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="rear_right_wheel_joint" type="continuous">
+    <parent link="base_link" />
+    <child link="rear_right_wheel_link" />
+    <origin xyz="-0.36 -0.42 0.2" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="laser_link">
+    <visual>
+      <origin xyz="0 0 0" />
+      <geometry>
+        <cylinder radius="0.11" length="0.22" />
+      </geometry>
+      <material name="lidar">
+        <color rgba="0.1 0.9 0.8 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="laser_link_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="laser_link" />
+    <origin xyz="0 0 0.65" />
+  </joint>
+  <link name="imu_link" />
+  <joint name="imu_link_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="imu_link" />
+    <origin xyz="0 0 0" />
+  </joint>
+  <link name="front_range_link" />
+  <joint name="front_range_link_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="front_range_link" />
+    <origin xyz="0 0 0.65" />
+  </joint>
+  <link name="line_sensor_link"><visual><geometry><box size="0.1 0.08 0.06"/></geometry><material name="line_sensor"><color rgba="0.8 0.15 0.3 1"/></material></visual></link>
+  <joint name="line_sensor_joint" type="fixed"><parent link="base_link"/><child link="line_sensor_link"/><origin xyz="0.30 0 0.15"/></joint>
+</robot>
