@@ -47,6 +47,7 @@ public final class RobotEntity extends Entity {
         BridgeServer.Command c = RosRobotMod.bridge == null ? null : RosRobotMod.bridge.command;
         boolean valid = c != null && getUuid().equals(RosRobotMod.active) && c.robot().equals(getUuid())
             && System.nanoTime() - c.received() < 500_000_000L;
+        dataTracker.set(LIGHTS,valid && c.headlights());
         boolean[] contacts=new boolean[4];
         Surface[] surfaces=new Surface[4];
         double[] heights={Double.NaN,Double.NaN,Double.NaN,Double.NaN};
@@ -97,6 +98,14 @@ public final class RobotEntity extends Entity {
             drive.collide(nx*cs+ny*sn,-nx*sn+ny*cs);
         }
         bumper=RosRobotMod.ticks<bumperUntil;
+        if(headlights() && RosRobotMod.ticks%2==0 && getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
+            for(BlockPos p:lightPositions()) {
+                var state=sw.getBlockState(p);
+                if(state.isAir() || state.isOf(RosRobotMod.LIGHT)) {
+                    sw.setBlockState(p,RosRobotMod.LIGHT.getDefaultState()); sw.scheduleBlockTick(p,RosRobotMod.LIGHT,5);
+                }
+            }
+        }
     }
     private static double terrainSlope(double a,double b,double c,double d,double span) {
         double first=meanHeight(a,b),second=meanHeight(c,d);
