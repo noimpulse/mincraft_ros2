@@ -145,9 +145,12 @@ public final class RobotEntity extends Entity {
         j.add("orientation",RosRobotMod.JSON.toJsonTree(new double[]{0,0,Math.sin(heading()/2),Math.cos(heading()/2)}));
         j.add("angular_velocity",RosRobotMod.JSON.toJsonTree(new double[]{0,0,omega}));
         JsonArray scan=new JsonArray();
-        for(int i=0;i<360;i++) scan.add(JsonNull.INSTANCE);
-        j.add("scan",scan);
-        j.add("front_range",JsonNull.INSTANCE);
+        for(int i=0;i<360;i++) {
+            Double r=ray(heading()-Math.PI+i*2*Math.PI/360,16);
+            if(r==null) scan.add(JsonNull.INSTANCE); else scan.add(r);
+        }
+        j.add("scan",scan); Double front=ray(heading(),4);
+        j.add("front_range",front==null ? JsonNull.INSTANCE : new JsonPrimitive(front));
         j.addProperty("bumper",bumper);
         j.addProperty("headlights",headlights());
         j.addProperty("mod_version","2.0.0");
