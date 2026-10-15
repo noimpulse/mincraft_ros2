@@ -39,8 +39,10 @@ class Bridge(Node):
         self.subscriptions_kept = [self.create_subscription(Float64, f'wheels/{name}/command', lambda msg, i=i: self.one_wheel(i, msg), 10) for i, name in enumerate(WHEELS)]
         self.subscriptions_kept.append(self.create_subscription(Float64MultiArray, 'wheel_commands', self.all_wheels, 10))
         self.subscriptions_kept.extend([self.create_subscription(String, 'command', self.command, 10), self.create_subscription(Bool, 'headlights/command', self.lights, 10)])
+        self.scan_pub = self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
         self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
+        self.range_pub = self.create_publisher(Range, 'front_range', qos_profile_sensor_data)
         self.status_pub = self.create_publisher(String, 'status', 10)
         self.telemetry_pub = self.create_publisher(String, 'telemetry', qos_profile_sensor_data)
         self.result_pub = self.create_publisher(String, 'command_result', 10)
@@ -144,6 +146,27 @@ class Bridge(Node):
         joint.position = [float(x) for x in d['wheel_position']]
         joint.velocity = [float(x) for x in d['wheel_velocity']]
         self.joint_pub.publish(joint)
+        scan = LaserScan()
+        scan.header.stamp = stamp
+        scan.header.frame_id = 'laser_link'
+        scan.angle_min = -math.pi
+        scan.angle_increment = 2 * math.pi / 360
+        scan.angle_max = scan.angle_min + 359 * scan.angle_increment
+        scan.time_increment = 0.0
+        scan.scan_time = 0.1
+        scan.range_min = 0.05
+        scan.range_max = 16.0
+        scan.ranges = [math.inf if r is None else float(r) for r in d['scan']]
+        self.scan_pub.publish(scan)
+        rng = Range()
+        rng.header.stamp = stamp
+        rng.header.frame_id = 'front_range_link'
+        rng.radiation_type = Range.INFRARED
+        rng.field_of_view = 0.01
+        rng.min_range = 0.05
+        rng.max_range = 4.0
+        rng.range = math.inf if d['front_range'] is None else float(d['front_range'])
+        self.range_pub.publish(rng)
 
     def destroy_node(self):
         self.transport.close()
