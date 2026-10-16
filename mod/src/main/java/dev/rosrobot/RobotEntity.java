@@ -116,12 +116,15 @@ public final class RobotEntity extends Entity {
         return Double.isNaN(a)?b:Double.isNaN(b)?a:(a+b)/2;
     }
     private Double ray(double angle, double max) {
+        return ray(angle,max,List.of());
+    }
+    private Double ray(double angle, double max, List<Box> targets) {
         Vec3d start=getPos().add(0,0.65,0);
         Vec3d end=start.add(Math.cos(angle)*max,0,-Math.sin(angle)*max);
         var hit=getWorld().raycast(new RaycastContext(start,end,RaycastContext.ShapeType.COLLIDER,
             RaycastContext.FluidHandling.NONE,this));
         Double nearest=hit.getType()==HitResult.Type.MISS?null:Math.min(max,start.distanceTo(hit.getPos()));
-        return nearest;
+        return Lidar.nearest(start,end,nearest,targets);
     }
     public java.util.Set<BlockPos> lightPositions() {
         java.util.Set<BlockPos> out=new java.util.HashSet<>();
@@ -144,17 +147,20 @@ public final class RobotEntity extends Entity {
         j.addProperty("encoder_cpr",ENCODER_CPR);
         j.add("orientation",RosRobotMod.JSON.toJsonTree(new double[]{0,0,Math.sin(heading()/2),Math.cos(heading()/2)}));
         j.add("angular_velocity",RosRobotMod.JSON.toJsonTree(new double[]{0,0,omega}));
+        List<Box> targets=getWorld().getOtherEntities(this,getBoundingBox().expand(16),
+            e->(e instanceof LivingEntity || e instanceof RobotEntity) && e.isAlive() && !e.isSpectator())
+            .stream().map(Entity::getBoundingBox).toList();
         JsonArray scan=new JsonArray();
-        for(int i=0;i<360;i++) {
-            Double r=ray(heading()-Math.PI+i*2*Math.PI/360,16);
+        for (int i=0;i<360;i++) {
+            Double r=ray(heading()-Math.PI+i*2*Math.PI/360,16,targets);
             if(r==null) scan.add(JsonNull.INSTANCE); else scan.add(r);
         }
-        j.add("scan",scan); Double front=ray(heading(),4);
+        j.add("scan",scan); Double front=ray(heading(),4,targets);
         j.add("front_range",front==null ? JsonNull.INSTANCE : new JsonPrimitive(front));
         j.addProperty("bumper",bumper);
         j.addProperty("headlights",headlights());
         j.addProperty("mod_version","2.0.0");
-        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,encoder_ticks,force_dynamics");
+        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,lidar_entities,encoder_ticks,force_dynamics");
         return j;
     }
 }
