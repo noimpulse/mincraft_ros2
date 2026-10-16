@@ -40,10 +40,13 @@ class Bridge(Node):
         self.subscriptions_kept.append(self.create_subscription(Float64MultiArray, 'wheel_commands', self.all_wheels, 10))
         self.subscriptions_kept.extend([self.create_subscription(String, 'command', self.command, 10), self.create_subscription(Bool, 'headlights/command', self.lights, 10)])
         self.scan_pub = self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
+        self.imu_pub = self.create_publisher(Imu, 'imu', qos_profile_sensor_data)
         self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
         self.range_pub = self.create_publisher(Range, 'front_range', qos_profile_sensor_data)
+        self.bumper_pub = self.create_publisher(Bool, 'bumper', 10)
         self.status_pub = self.create_publisher(String, 'status', 10)
+        self.lights_pub = self.create_publisher(Bool, 'headlights/state', 10)
         self.telemetry_pub = self.create_publisher(String, 'telemetry', qos_profile_sensor_data)
         self.result_pub = self.create_publisher(String, 'command_result', 10)
         self.clock_pub = self.create_publisher(ClockMessage, '/clock', 10) if self.publish_clock else None
@@ -158,6 +161,20 @@ class Bridge(Node):
         scan.range_max = 16.0
         scan.ranges = [math.inf if r is None else float(r) for r in d['scan']]
         self.scan_pub.publish(scan)
+        imu = Imu()
+        imu.header.stamp = stamp
+        imu.header.frame_id = 'imu_link'
+        imu.orientation.x = float(d['orientation'][0])
+        imu.orientation.y = float(d['orientation'][1])
+        imu.orientation.z = float(d['orientation'][2])
+        imu.orientation.w = float(d['orientation'][3])
+        imu.angular_velocity.x = float(d['angular_velocity'][0])
+        imu.angular_velocity.y = float(d['angular_velocity'][1])
+        imu.angular_velocity.z = float(d['angular_velocity'][2])
+        imu.linear_acceleration.x = float(d['accel'][0])
+        imu.linear_acceleration.y = float(d['accel'][1])
+        imu.linear_acceleration.z = float(d['accel'][2])
+        self.imu_pub.publish(imu)
         rng = Range()
         rng.header.stamp = stamp
         rng.header.frame_id = 'front_range_link'
@@ -167,6 +184,12 @@ class Bridge(Node):
         rng.max_range = 4.0
         rng.range = math.inf if d['front_range'] is None else float(d['front_range'])
         self.range_pub.publish(rng)
+        bumper = Bool()
+        bumper.data = d['bumper']
+        self.bumper_pub.publish(bumper)
+        light = Bool()
+        light.data = bool(d.get('headlights', False))
+        self.lights_pub.publish(light)
 
     def destroy_node(self):
         self.transport.close()
