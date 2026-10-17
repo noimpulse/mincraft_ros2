@@ -133,6 +133,16 @@ public final class RobotEntity extends Entity {
         for(double d=1;d<limit;d+=1.5) out.add(BlockPos.ofFloored(getX()+Math.cos(heading())*d,getY()+.6,getZ()-Math.sin(heading())*d));
         return out;
     }
+    /** One downward sensor: numerical darkness only, no material identity or line classifier. */
+    private Integer lineDarkness() {
+        double h=heading();
+        Vec3d start=getPos().add(Math.cos(h)*.30,.15,-Math.sin(h)*.30);
+        var hit=getWorld().raycast(new RaycastContext(start,start.add(0,-.8,0),
+            RaycastContext.ShapeType.COLLIDER,RaycastContext.FluidHandling.NONE,this));
+        if(hit.getType()==HitResult.Type.MISS) return null;
+        var state=getWorld().getBlockState(hit.getBlockPos());
+        return Reflectance.darkness(state.getMapColor(getWorld(),hit.getBlockPos()).color);
+    }
     public JsonObject snapshot() {
         JsonObject j=new JsonObject();
         j.addProperty("v",1); j.addProperty("type","telemetry"); j.addProperty("robot",getUuidAsString());
@@ -160,7 +170,9 @@ public final class RobotEntity extends Entity {
         j.addProperty("bumper",bumper);
         j.addProperty("headlights",headlights());
         j.addProperty("mod_version","2.0.0");
-        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,lidar_entities,encoder_ticks,force_dynamics");
+        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics");
+        Integer darkness=lineDarkness();
+        j.add("line_darkness",darkness==null?JsonNull.INSTANCE:new JsonPrimitive(darkness));
         return j;
     }
 }
