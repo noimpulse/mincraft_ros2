@@ -49,6 +49,8 @@ class Bridge(Node):
         self.lights_pub = self.create_publisher(Bool, 'headlights/state', 10)
         self.telemetry_pub = self.create_publisher(String, 'telemetry', qos_profile_sensor_data)
         self.result_pub = self.create_publisher(String, 'command_result', 10)
+        self.line_pub = self.create_publisher(Int32, 'line_sensor', 10)
+        self.ticks_pub = self.create_publisher(Int64MultiArray, 'encoder_ticks', 10)
         self.clock_pub = self.create_publisher(ClockMessage, '/clock', 10) if self.publish_clock else None
         self.tf = TransformBroadcaster(self)
         self.last_status = None
@@ -190,6 +192,12 @@ class Bridge(Node):
         light = Bool()
         light.data = bool(d.get('headlights', False))
         self.lights_pub.publish(light)
+        line = Int32()
+        line.data = -1 if d.get('line_darkness') is None else d['line_darkness']
+        self.line_pub.publish(line)
+        ticks = Int64MultiArray()
+        ticks.data = list(d['encoder_ticks'])
+        self.ticks_pub.publish(ticks)
 
     def destroy_node(self):
         self.transport.close()
