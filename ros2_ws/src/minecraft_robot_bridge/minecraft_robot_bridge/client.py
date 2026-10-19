@@ -72,6 +72,23 @@ class Robot:
         msg.data = json.dumps(request, allow_nan=False)
         self.pub.publish(msg)
 
+    def lights(self, on=True):
+        self.require('lights')
+        request = dict(id=uuid.uuid4().hex, op='lights', value=bool(on))
+        end = time.monotonic() + 5.0
+        next_send = 0.0
+        while time.monotonic() < end:
+            if time.monotonic() >= next_send:
+                self._publish(request)
+                next_send = time.monotonic() + 0.2
+            self.step(0.05)
+            result = self.results.get(request['id'])
+            if result and result['status'] == 'error':
+                raise RuntimeError(result['detail'])
+            if result and result['status'] == 'accepted' and (self.latest.get('headlights') == bool(on)):
+                return
+        raise TimeoutError('Minecraft не подтвердил состояние фар. Проверьте версию мода.')
+
     def _motors(self):
         msg = Float64MultiArray()
         msg.data = list(self.targets)
