@@ -36,7 +36,7 @@ def save_settings(d):
 
 def ros_command(argv, workspace):
     setup = Path(workspace) / 'install/setup.bash'
-    script = 'source /opt/ros/jazzy/setup.bash && '
+    script = 'set +u; source /opt/ros/jazzy/setup.bash && '
     if setup.exists():
         script += 'source ' + shlex.quote(str(setup)) + ' && '
     # All Studio ROS peers live on this machine. The remote game uses TCP,

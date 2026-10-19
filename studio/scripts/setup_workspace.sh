@@ -10,7 +10,10 @@ ws.mkdir(parents=True,exist_ok=True)
 source=app/'payload/ros2_ws/src'
 shutil.copytree(source,ws/'src',dirs_exist_ok=True)
 PY
+# ROS setup scripts read optional unset variables; source them without nounset.
+set +u
 source /opt/ros/jazzy/setup.bash
+set -u
 cd -- "$WS"
 if ! rosdep check --from-paths src/minecraft_robot_bridge --ignore-src --rosdistro jazzy; then
     rosdep update --rosdistro jazzy
