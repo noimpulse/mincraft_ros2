@@ -50,7 +50,9 @@ class App(tk.Tk):
         self.main_panes.pack(fill='both', expand=True, padx=12, pady=8)
         self.tabs = ttk.Notebook(self.main_panes)
         self.main_panes.add(self.tabs, weight=3)
+        self.dashboard = self.tab('Робот')
         self.installation = self.tab('Установка и диагностика')
+        self.build_dashboard()
         self.build_installation()
         terminal = ttk.Frame(self.main_panes)
         self.main_panes.add(terminal, weight=2)
@@ -95,6 +97,32 @@ class App(tk.Tk):
         f = ttk.Frame(parent)
         f.pack(fill='x', pady=4)
         return f
+
+    def build_dashboard(self):
+        bar = self.row(self.dashboard)
+        for text, fn in [('Запустить мост', self.start_bridge), ('Подключить панель', self.start_worker), ('RViz', self.rviz), ('Остановить всё', self.stop_all)]:
+            self.button(bar, text, fn)
+        body = ttk.Panedwindow(self.dashboard, orient='horizontal')
+        body.pack(fill='both', expand=True)
+        scan_panel = ttk.Frame(body)
+        body.add(scan_panel, weight=3)
+        self.canvas = tk.Canvas(scan_panel, bg='#0b1420', highlightthickness=0, width=650, height=350)
+        self.canvas.pack(fill='both', expand=True)
+        card = ttk.Frame(body, padding=16)
+        body.add(card, weight=2)
+        ttk.Label(card, text='ДАТЧИКИ РОБОТА', font=('DejaVu Sans', 12, 'bold')).pack(anchor='w')
+        ttk.Label(card, textvariable=self.darkness_text, font=('DejaVu Sans Mono', 17, 'bold'), wraplength=410).pack(anchor='w', pady=(16, 10))
+        ttk.Label(card, text='0 — светлее     ·     4095 — темнее').pack(anchor='w')
+        self.wheel_table = ttk.Treeview(card, columns=('motor', 'count', 'speed'), show='headings', height=4, selectmode='none')
+        for key, title, width in [('motor', 'Мотор', 150), ('count', 'Энкодер', 100), ('speed', 'рад/с', 90)]:
+            self.wheel_table.heading(key, text=title)
+            self.wheel_table.column(key, width=width, anchor='center')
+        for index, name in enumerate(['Левый передний', 'Правый передний', 'Левый задний', 'Правый задний']):
+            self.wheel_table.insert('', 'end', iid=str(index), values=(name, '—', '—'))
+        self.wheel_table.pack(fill='x', pady=16)
+        ttk.Label(card, textvariable=self.metrics, wraplength=420).pack(anchor='w', pady=8)
+        ttk.Label(card, textvariable=self.imu_text, wraplength=420).pack(anchor='w', pady=8)
+        ttk.Label(card, text='Управление — из вашей программы.\nЭнкодер измеряет вращение колеса, а не путь корпуса.', wraplength=420).pack(anchor='w', pady=(14, 0))
 
     def build_installation(self):
         for title, var in [('Адрес Minecraft (auto — определить)', self.host), ('TCP порт', self.port), ('Рабочая папка ROS', self.ws)]:
@@ -260,12 +288,54 @@ class App(tk.Tk):
 
     def write_log(self, text):
         self.append_log(self.log, text)
+    def on_state(self, d):
+        state = d.get('telemetry')
+        if not state:
+            return
+        status = state.get('status', 'Ожидание робота')
+        self.banner.set('Робот подключён · измерения поступают · управление из программы' if status.startswith('connected:') else status)
+        counts = state.get('encoder_ticks', [])
+        speeds = state.get('wheel_velocity', [])
+        for index, (count, speed) in enumerate(zip(counts, speeds)):
+            values = list(self.wheel_table.item(str(index), 'values'))
+            self.wheel_table.item(str(index), values=(values[0], count, f'{speed:.2f}'))
+        raw = state.get('line_darkness')
+        self.darkness_text.set('Нет поверхности под датчиком' if raw is None else f'Темнота: {raw} / 4095')
+        self.metrics.set(f"Бампер: {('СТОЛКНОВЕНИЕ' if state.get('bumper') else 'свободно')}\nФары: {('включены' if state.get('lights') else 'выключены')} · Мод: {state.get('mod_version', '—')}")
+        acceleration = ' / '.join((f'{value:.2f}' for value in state.get('accel', [])))
+        gyro = state.get('angular_velocity', [0.0, 0.0, 0.0])
+        self.imu_text.set(f'Ускорение XYZ, м/с²: {acceleration}\nГироскоп Z: {gyro[2]:.3f} рад/с')
+        self.draw_scan(state.get('scan', []))
+
+    def draw_scan(self, ranges):
+        c = self.canvas
+        c.delete('all')
+        w = max(c.winfo_width(), 300)
+        h = max(c.winfo_height(), 200)
+        cx = w / 2
+        cy = h / 2
+        scale = min(w, h) / 35
+        for r in (4, 8, 12, 16):
+            c.create_oval(cx - r * scale, cy - r * scale, cx + r * scale, cy + r * scale, outline='#24394d')
+            c.create_text(cx + 8, cy - r * scale + 10, text=str(r) + ' м', fill='#7692a4', anchor='w')
+        for i, d in enumerate(ranges):
+            if d is None:
+                continue
+            a = -math.pi + i * 2 * math.pi / max(1, len(ranges))
+            x = cx - math.sin(a) * d * scale
+            y = cy - math.cos(a) * d * scale
+            c.create_oval(x - 2, y - 2, x + 2, y + 2, fill='#ffa44b', outline='')
+        c.create_polygon(cx, cy - 12, cx - 8, cy + 9, cx + 8, cy + 9, fill='#4de2ca')
+        c.create_text(12, 12, text='ЛИДАР 360° · вид сверху · вперёд ↑', anchor='nw', fill='#b7cdda')
+
     def tick(self):
         try:
             while True:
                 kind, data = self.events.get_nowait()
                 if kind == 'log':
                     self.write_log(data)
+                elif kind == 'state':
+                    self.on_state(data)
                 elif kind == 'diagnostic':
                     self.diagnostic.delete('1.0', 'end')
                     self.diagnostic.insert('1.0', data)
