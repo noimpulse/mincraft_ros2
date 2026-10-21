@@ -52,8 +52,10 @@ class App(tk.Tk):
         self.main_panes.add(self.tabs, weight=3)
         self.dashboard = self.tab('Робот')
         self.installation = self.tab('Установка и диагностика')
+        self.editor = self.tab('Редактор')
         self.build_dashboard()
         self.build_installation()
+        self.build_editor()
         terminal = ttk.Frame(self.main_panes)
         self.main_panes.add(terminal, weight=2)
         logbar = ttk.Frame(terminal)
@@ -67,6 +69,7 @@ class App(tk.Tk):
         self.log.configure(yscrollcommand=scroll.set, state='disabled')
         self.log.pack(side='left', fill='both', expand=True)
         self.after(100, lambda: self.main_panes.sashpos(0, max(300, self.main_panes.winfo_height() - 300)))
+        self.bind_all('<Control-s>', lambda e: self.save_file())
         self.protocol('WM_DELETE_WINDOW', self.close)
         self.after(50, self.tick)
 
@@ -140,6 +143,119 @@ class App(tk.Tk):
         self.diagnostic = tk.Text(self.installation, bg='#111d2b', fg='#cbdfea', wrap='word', padx=12, pady=12)
         self.diagnostic.pack(fill='both', expand=True, pady=10)
         self.diagnostic.insert('1.0', 'Целевая система: Ubuntu 24.04, обычный Linux или WSL2.\nauto: сначала 127.0.0.1, затем Windows-шлюз WSL.\nНа вкладке «API робота» описаны методы Python, аргументы и датчики.\nУстановка потребует Интернет и пароль администратора через системное окно.\n')
+
+    def build_editor(self):
+        bar = self.row(self.editor)
+        for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True)), ('Запустить код', self.run_code), ('Стоп код', lambda: self.jobs.stop('code'))]:
+            self.button(bar, title, fn)
+        pane = ttk.Panedwindow(self.editor, orient='horizontal')
+        pane.pack(fill='both', expand=True)
+        self.tree = ttk.Treeview(pane, show='tree')
+        pane.add(self.tree, weight=1)
+        self.tree.bind('<<TreeviewOpen>>', self.expand_folder)
+        self.tree.bind('<Double-1>', self.tree_open)
+        frame = ttk.Frame(pane)
+        pane.add(frame, weight=5)
+        self.filename = tk.StringVar(value='Новый файл')
+        ttk.Label(frame, textvariable=self.filename).pack(anchor='w')
+        self.code = tk.Text(frame, bg='#101c2a', fg='#dae8f5', insertbackground='#5ee8d1', undo=True, font=('DejaVu Sans Mono', 11), wrap='none')
+        self.code.pack(fill='both', expand=True)
+        self.code.bind('<<Modified>>', self.modified)
+        self.add_folder('', PROGRAMS)
+
+    def modified(self, event):
+        if self.code.edit_modified():
+            self.dirty = True
+            self.code.edit_modified(False)
+
+    def confirm_editor(self):
+        if not self.dirty:
+            return True
+        answer = messagebox.askyesnocancel('Изменения', 'Сохранить изменения файла?')
+        return False if answer is None else self.save_file() if answer else True
+
+    def new_file(self):
+        if not self.confirm_editor():
+            return
+        self.code.delete('1.0', 'end')
+        self.code.insert('1.0', (ROOT / 'templates/program.py').read_text(encoding='utf-8'))
+        self.path = None
+        self.filename.set('Новая программа.py')
+        self.dirty = False
+        self.code.edit_modified(False)
+        self.tabs.select(self.editor)
+
+    def open_file(self, path=None):
+        if not self.confirm_editor():
+            return
+        path = path or filedialog.askopenfilename(initialdir=str(PROGRAMS))
+        if not path:
+            return
+        try:
+            content = Path(path).read_text(encoding='utf-8')
+            self.code.delete('1.0', 'end')
+            self.code.insert('1.0', content)
+            self.path = Path(path)
+            self.filename.set(str(path))
+            self.code.edit_modified(False)
+            self.dirty = False
+            self.tabs.select(self.editor)
+        except (OSError, UnicodeError) as ex:
+            messagebox.showerror('Открытие файла', str(ex))
+
+    def save_file(self, save_as=False):
+        path = self.path
+        if save_as or path is None:
+            name = filedialog.asksaveasfilename(initialdir=str(PROGRAMS), defaultextension='.py', initialfile=path.name if path else 'robot_code.py')
+            if not name:
+                return False
+            path = Path(name)
+        try:
+            path.write_text(self.code.get('1.0', 'end-1c'), encoding='utf-8')
+        except OSError as ex:
+            messagebox.showerror('Сохранение', str(ex))
+            return False
+        self.path = path
+        self.filename.set(str(path))
+        self.dirty = False
+        return True
+
+    def open_folder(self):
+        name = filedialog.askdirectory(initialdir=str(PROGRAMS))
+        if name:
+            self.tree.delete(*self.tree.get_children())
+            self.add_folder('', Path(name))
+
+    def add_folder(self, parent, path):
+        item = self.tree.insert(parent, 'end', text=path.name or str(path), values=(str(path),))
+        if path.is_dir():
+            self.tree.insert(item, 'end', text='…')
+
+    def expand_folder(self, event=None):
+        item = self.tree.focus()
+        values = self.tree.item(item, 'values')
+        if not values:
+            return
+        p = Path(values[0])
+        if not p.is_dir():
+            return
+        self.tree.delete(*self.tree.get_children(item))
+        try:
+            for child in sorted(p.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+                self.add_folder(item, child)
+        except OSError as ex:
+            self.write_log(str(ex))
+
+    def tree_open(self, event):
+        values = self.tree.item(self.tree.focus(), 'values')
+        if values and Path(values[0]).is_file():
+            self.open_file(values[0])
+
+    def run_code(self):
+        if not self.save_file():
+            return
+        argv = ['env', 'PYTHONUNBUFFERED=1', '/usr/bin/python3', str(self.path)]
+        self.jobs.start('code', ros_command(argv, self.ws.get()), cwd=self.path.parent)
 
     def persist(self):
         try:
@@ -348,6 +464,8 @@ class App(tk.Tk):
         self.after(50, self.tick)
 
     def close(self):
+        if not self.confirm_editor():
+            return
         self.persist()
         self.stop_all()
         self.jobs.close()
