@@ -52,9 +52,11 @@ class App(tk.Tk):
         self.main_panes.add(self.tabs, weight=3)
         self.dashboard = self.tab('Робот')
         self.installation = self.tab('Установка и диагностика')
+        self.examples = self.tab('Библиотека примеров')
         self.editor = self.tab('Редактор')
         self.build_dashboard()
         self.build_installation()
+        self.build_examples()
         self.build_editor()
         terminal = ttk.Frame(self.main_panes)
         self.main_panes.add(terminal, weight=2)
@@ -143,6 +145,29 @@ class App(tk.Tk):
         self.diagnostic = tk.Text(self.installation, bg='#111d2b', fg='#cbdfea', wrap='word', padx=12, pady=12)
         self.diagnostic.pack(fill='both', expand=True, pady=10)
         self.diagnostic.insert('1.0', 'Целевая система: Ubuntu 24.04, обычный Linux или WSL2.\nauto: сначала 127.0.0.1, затем Windows-шлюз WSL.\nНа вкладке «API робота» описаны методы Python, аргументы и датчики.\nУстановка потребует Интернет и пароль администратора через системное окно.\n')
+
+    def build_examples(self):
+        bar = self.row(self.examples)
+        for title, topic in [('Лидар', 'scan'), ('Энкодеры', 'joint_states'), ('Бампер', 'bumper'), ('Одометрия', 'odom'), ('Темнота', 'line_sensor'), ('Фары', 'headlights/state'), ('Состояние', 'status')]:
+            self.button(bar, title, lambda t=topic: self.topic(t))
+        self.button(bar, 'Остановить просмотр', lambda: self.jobs.stop('topic'))
+        ttk.Label(self.examples, text='Примеры открываются в редакторе. Перед запуском нужен работающий мост.').pack(anchor='w', pady=14)
+        listing = ttk.Treeview(self.examples, columns=('file',), show='headings', height=12)
+        listing.heading('file', text='Выберите пример и откройте двойным щелчком')
+        listing.column('file', width=800)
+        listing.pack(fill='both', expand=True, pady=8)
+        paths = {}
+        for path in sorted((ROOT / 'examples').glob('*.py')):
+            item = listing.insert('', 'end', values=(path.stem,))
+            paths[item] = path
+
+        def selected(event=None):
+            item = listing.focus()
+            if item in paths:
+                self.open_example(paths[item])
+        listing.bind('<Double-1>', selected)
+        self.button(self.row(self.examples), 'Открыть пример', selected)
+        ttk.Label(self.examples, text='Открыть → при необходимости изменить код → Запустить код.\nПримеры ожидают мост и проверяют выполнение. Стоп код — завершить скрипт.\nПри обновлении пересоберите ROS-пакет и установите новый мод, затем полностью перезапустите Minecraft.', wraplength=1000).pack(anchor='w', pady=8)
 
     def build_editor(self):
         bar = self.row(self.editor)
@@ -256,6 +281,13 @@ class App(tk.Tk):
             return
         argv = ['env', 'PYTHONUNBUFFERED=1', '/usr/bin/python3', str(self.path)]
         self.jobs.start('code', ros_command(argv, self.ws.get()), cwd=self.path.parent)
+
+    def open_example(self, path):
+        target = PROGRAMS / 'examples' / '2.0.0' / path.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            shutil.copy2(path, target)
+        self.open_file(target)
 
     def persist(self):
         try:
