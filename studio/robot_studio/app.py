@@ -63,6 +63,7 @@ class App(tk.Tk):
         logbar = ttk.Frame(terminal)
         logbar.pack(fill='x')
         ttk.Label(logbar, text='Журнал процессов — высоту можно менять разделителем').pack(side='left')
+        ttk.Button(logbar, text='Открыть большим окном', command=self.open_log_window).pack(side='right')
         output = ttk.Frame(terminal)
         output.pack(fill='both', expand=True)
         self.log = tk.Text(output, height=16, bg='#0c131d', fg='#dce9f5', insertbackground='#ffffff', font=('DejaVu Sans Mono', 11), wrap='word')
@@ -436,6 +437,26 @@ class App(tk.Tk):
 
     def write_log(self, text):
         self.append_log(self.log, text)
+        view = getattr(self, 'large_log', None)
+        if view is not None and view.winfo_exists():
+            self.append_log(view, text)
+
+    def open_log_window(self):
+        view = getattr(self, 'large_log', None)
+        if view is not None and view.winfo_exists():
+            view.winfo_toplevel().lift()
+            return
+        window = tk.Toplevel(self)
+        window.title('Журнал Minecraft Robot Studio')
+        window.geometry('1150x650')
+        self.large_log = tk.Text(window, bg='#0c131d', fg='#dce9f5', insertbackground='#ffffff', font=('DejaVu Sans Mono', 12), wrap='word')
+        scroll = ttk.Scrollbar(window, orient='vertical', command=self.large_log.yview)
+        scroll.pack(side='right', fill='y')
+        self.large_log.configure(yscrollcommand=scroll.set)
+        self.large_log.pack(fill='both', expand=True)
+        self.large_log.insert('1.0', self.log.get('1.0', 'end-1c'))
+        self.large_log.configure(state='disabled')
+
     def on_state(self, d):
         state = d.get('telemetry')
         if not state:
