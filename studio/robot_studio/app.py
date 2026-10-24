@@ -143,6 +143,7 @@ class App(tk.Tk):
         self.button(bar, 'Восстановить apt и ROS', lambda: self.setup(True))
         bar = self.row(self.installation)
         self.button(bar, 'Пересобрать ROS-пакет', self.workspace)
+        self.button(bar, 'Установить мод в Minecraft', self.install_mod)
         self.diagnostic = tk.Text(self.installation, bg='#111d2b', fg='#cbdfea', wrap='word', padx=12, pady=12)
         self.diagnostic.pack(fill='both', expand=True, pady=10)
         self.diagnostic.insert('1.0', 'Целевая система: Ubuntu 24.04, обычный Linux или WSL2.\nauto: сначала 127.0.0.1, затем Windows-шлюз WSL.\nНа вкладке «API робота» описаны методы Python, аргументы и датчики.\nУстановка потребует Интернет и пароль администратора через системное окно.\n')
@@ -402,6 +403,52 @@ class App(tk.Tk):
                 self.start_bridge()
         else:
             self.banner.set('Сборка ROS-пакета завершилась с ошибкой. Мост не запущен; подробности в журнале.')
+
+    def install_mod(self):
+        jar = ROOT / 'payload/rosrobot-studio.jar'
+        if not jar.exists():
+            messagebox.showerror('Мод', 'В установщике отсутствует мод. Повторно установите официальный релиз Studio.')
+            return
+        folder = filedialog.askdirectory(title='Выберите папку mods нужного игрового профиля')
+        if not folder:
+            return
+        port = self.port.get()
+
+        def run():
+            try:
+                import datetime
+                directory = Path(folder)
+                backup = directory / 'studio-backups' / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+                artifacts = CACHE / 'artifacts'
+                artifacts.mkdir(parents=True, exist_ok=True)
+                api = artifacts / 'fabric-api-0.92.2+1.20.1.jar'
+                if not api.exists():
+                    temp = api.with_suffix('.download')
+                    urllib.request.urlretrieve('https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.92.2+1.20.1/fabric-api-0.92.2+1.20.1.jar', temp)
+                    with zipfile.ZipFile(temp) as z:
+                        if json.loads(z.read('fabric.mod.json')).get('id') != 'fabric-api' or z.testzip() is not None:
+                            raise ValueError('Повреждён Fabric API')
+                    temp.replace(api)
+                for old in directory.glob('*.jar'):
+                    try:
+                        with zipfile.ZipFile(old) as z:
+                            meta = json.loads(z.read('fabric.mod.json'))
+                        if meta.get('id') in ('rosrobot', 'fabric-api'):
+                            backup.mkdir(parents=True, exist_ok=True)
+                            shutil.move(str(old), str(backup / old.name))
+                    except (KeyError, ValueError, zipfile.BadZipFile):
+                        continue
+                shutil.copy2(jar, directory / 'rosrobot-studio.jar')
+                shutil.copy2(api, directory / api.name)
+                config = directory.parent / 'config/rosrobot.json'
+                config.parent.mkdir(exist_ok=True)
+                if config.exists():
+                    shutil.copy2(config, config.with_suffix('.json.studio-backup'))
+                config.write_text(json.dumps(dict(bind='0.0.0.0', port=port)))
+                self.post(('log', 'Мод и Fabric API установлены. Перезапустите Minecraft. Старый мод сохранён в studio-backups.'))
+            except Exception as ex:
+                self.post(('log', 'Установка мода: ' + str(ex)))
+        threading.Thread(target=run, daemon=True).start()
 
     def diagnose(self):
         if not self.persist():
