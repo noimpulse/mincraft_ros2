@@ -14,6 +14,7 @@ import urllib.request
 import zipfile
 from .core import ROOT, PROGRAMS, CACHE, Jobs, load_settings, save_settings, ros_command
 from .theme import configure_style
+from .help_view import HelpView
 bridge_source = ROOT / 'payload/ros2_ws/src/minecraft_robot_bridge'
 if not bridge_source.is_dir():
     bridge_source = ROOT.parent / 'ros2_ws/src/minecraft_robot_bridge'
@@ -54,10 +55,15 @@ class App(tk.Tk):
         self.installation = self.tab('Установка и диагностика')
         self.examples = self.tab('Библиотека примеров')
         self.editor = self.tab('Редактор')
+        self.help = self.tab('API робота')
         self.build_dashboard()
         self.build_installation()
         self.build_examples()
         self.build_editor()
+        manual = ROOT / 'docs/help.md'
+        if not manual.is_file():
+            manual = ROOT.parent / 'docs/help.md'
+        HelpView(self.help, manual).pack(fill='both', expand=True)
         terminal = ttk.Frame(self.main_panes)
         self.main_panes.add(terminal, weight=2)
         logbar = ttk.Frame(terminal)
