@@ -18,6 +18,10 @@ class Transport:
         self.headlights = False
         self.generation = 0
         self.status = 'disconnected'
+        self.rx_frames = 0
+        self.last_rx = None
+        self.last_tick = None
+        self.peer = None
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -51,6 +55,7 @@ class Transport:
                 if connection is None:
                     raise ConnectionError('; '.join(errors))
                 with connection as s:
+                    self.peer = s
                     s.settimeout(0.2)
                     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     with self.lock:
@@ -85,6 +90,9 @@ class Transport:
                                 line, buf = buf.split(b'\n', 1)
                                 d = telemetry(line)
                                 last_rx = time.monotonic()
+                                self.last_rx = last_rx
+                                self.last_tick = d.get('tick')
+                                self.rx_frames += 1
                                 with self.lock:
                                     if self.robot != d['robot']:
                                         self.targets.clear()
@@ -100,8 +108,16 @@ class Transport:
                     self.frames.clear()
                     self.status = 'disconnected: ' + str(ex)
                 self.stop.wait(1.0)
+            finally:
+                self.peer = None
 
     def close(self):
         self.stop.set()
+        peer = self.peer
+        if peer is not None:
+            try:
+                peer.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
         if self.thread.is_alive():
             self.thread.join(timeout=2.0)
