@@ -19,6 +19,8 @@ class Robot:
         self.node = rclpy.create_node('robot_script_' + uuid.uuid4().hex[:8])
         self.latest = None
         self.received = 0.0
+        self.progress = None
+        self.telemetry_packets = 0
         self.bridge_status = ''
         self.results = {}
         self.closed = False
@@ -29,8 +31,12 @@ class Robot:
         self.subscriptions = [self.node.create_subscription(String, self.namespace + '/telemetry', self._telemetry, qos_profile_sensor_data), self.node.create_subscription(String, self.namespace + '/command_result', self._result, 10), self.node.create_subscription(String, self.namespace + '/status', self._status, 10)]
 
     def _telemetry(self, msg):
+        self.telemetry_packets += 1
         self.latest = json.loads(msg.data)
-        self.received = time.monotonic()
+        progress = tuple(self.latest.get(key) for key in ('robot', 'dimension', 'tick', 'time'))
+        if progress != self.progress:
+            self.progress = progress
+            self.received = time.monotonic()
 
     def _status(self, msg):
         self.bridge_status = msg.data
@@ -60,7 +66,16 @@ class Robot:
                 self.require('encoder_ticks')
                 self.require('force_dynamics')
                 return self
-        raise TimeoutError('Мост не прислал свежую телеметрию. Проверьте подключение Minecraft.')
+        commands = self.pub.get_subscription_count()
+        wheels = self.wheel_pub.get_subscription_count()
+        details = f' namespace={self.namespace}; command subscribers={commands}; wheel subscribers={wheels}; telemetry packets={self.telemetry_packets}; status={self.bridge_status or "не получен"}'
+        if commands > 0 and wheels > 0:
+            if self.latest is None:
+                raise TimeoutError('ROS-мост найден, но сообщения telemetry не доставлены клиенту. По одному discovery нельзя определить причину: нужны строки net2 diagnostics из журнала моста.' + details)
+            raise TimeoutError('ROS-мост найден, но полученные игровые снимки не обновляются. Проверьте паузу мира и game_tick в net2 diagnostics.' + details)
+        if self.latest is not None:
+            raise TimeoutError('Телеметрия ROS получена, но подписчики команд моста не обнаружены. Остановите процессы Studio и перезапустите мост и программу в одном ROS-окружении.' + details)
+        raise TimeoutError('Нет обмена с ROS-мостом в указанном namespace. Запустите мост; проверьте ROS_DOMAIN_ID, RMW и локальное обнаружение ROS.' + details)
 
     def require(self, feature):
         self._online()
