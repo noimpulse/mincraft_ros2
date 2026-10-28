@@ -1,6 +1,9 @@
 import math
 import json
 import time
+import os
+import signal
+import threading
 import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
@@ -35,6 +38,10 @@ class Bridge(Node):
         self.received = 0.0
         self.identity = None
         self.simtime = 0.0
+        self.published_frames = 0
+        self.poll_stage = 'starting'
+        self.last_status_publish = -math.inf
+        self.diagnostics_stop = threading.Event()
         self.encoder = EncoderOdometry()
         self.subscriptions_kept = [self.create_subscription(Float64, f'wheels/{name}/command', lambda msg, i=i: self.one_wheel(i, msg), 10) for i, name in enumerate(WHEELS)]
         self.subscriptions_kept.append(self.create_subscription(Float64MultiArray, 'wheel_commands', self.all_wheels, 10))
@@ -54,8 +61,23 @@ class Bridge(Node):
         self.clock_pub = self.create_publisher(ClockMessage, '/clock', 10) if self.publish_clock else None
         self.tf = TransformBroadcaster(self)
         self.last_status = None
-        self.timer = self.create_timer(0.02, self.poll, clock=Clock(clock_type=ClockType.SYSTEM_TIME))
+        self.timer = self.create_timer(0.02, self.poll, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.transport.start()
+        self.get_logger().info('net2: ROS discovery=' + os.environ.get('ROS_AUTOMATIC_DISCOVERY_RANGE', 'default')
+            + ' RMW=' + os.environ.get('RMW_IMPLEMENTATION', 'default')
+            + ' transport=' + os.environ.get('FASTDDS_BUILTIN_TRANSPORTS', 'default')
+            + ' domain=' + os.environ.get('ROS_DOMAIN_ID', '0'))
+        self.diagnostics_thread = threading.Thread(target=self.diagnostics, daemon=True)
+        self.diagnostics_thread.start()
+
+    def diagnostics(self):
+        while not self.diagnostics_stop.wait(5.0):
+            age = time.monotonic() - self.transport.last_rx if self.transport.last_rx is not None else None
+            self.get_logger().info('net2 diagnostics: tcp_rx=' + str(self.transport.rx_frames)
+                + ' game_tick=' + str(self.transport.last_tick)
+                + ' tcp_age=' + ('none' if age is None else f'{age:.2f}s')
+                + ' ros_frames=' + str(self.published_frames)
+                + ' stage=' + self.poll_stage)
 
     def one_wheel(self, index, msg):
         try:
@@ -88,15 +110,21 @@ class Bridge(Node):
             self.get_logger().warning(str(ex))
 
     def poll(self):
+        self.poll_stage = 'status'
         state = self.transport.status
         if state != self.last_status:
             self.get_logger().info(state)
             self.last_status = state
+        if time.monotonic() - self.last_status_publish >= 1.0:
             msg = String()
             msg.data = state
+            self.poll_stage = 'status_pub'
             self.status_pub.publish(msg)
+            self.last_status_publish = time.monotonic()
+        self.poll_stage = 'read TCP frame'
         d = self.transport.pop()
         if d is None:
+            self.poll_stage = 'waiting TCP frame'
             return
         identity = (d['robot'], d.get('dimension'), self.transport.generation)
         if identity != self.identity or d['time'] < self.simtime:
@@ -110,15 +138,21 @@ class Bridge(Node):
         d['encoder_pose'] = list(self.encoder.pose)
         telemetry = String()
         telemetry.data = json.dumps(d, allow_nan=False)
+        self.poll_stage = 'publish telemetry'
+        self.poll_stage = 'telemetry_pub'
         self.telemetry_pub.publish(telemetry)
+        self.published_frames += 1
+        self.poll_stage = 'publish sensors'
         status = String()
         status.data = state + ' dimension=' + d.get('dimension', 'unknown') + ' features=' + d.get('protocol_features', 'legacy_mod')
+        self.poll_stage = 'status_pub'
         self.status_pub.publish(status)
         if self.publish_clock:
             ns = round(d['time'] * 1000000000.0)
             stamp = Time(sec=ns // 1000000000, nanosec=ns % 1000000000)
             c = ClockMessage()
             c.clock = stamp
+            self.poll_stage = 'clock_pub'
             self.clock_pub.publish(c)
         else:
             stamp = self.get_clock().now().to_msg()
@@ -135,6 +169,7 @@ class Bridge(Node):
         quaternion(odom.pose.pose.orientation, yaw)
         odom.twist.twist.linear.x = linear
         odom.twist.twist.angular.z = w
+        self.poll_stage = 'odom_pub'
         self.odom_pub.publish(odom)
         tf = TransformStamped()
         tf.header = odom.header
@@ -143,6 +178,7 @@ class Bridge(Node):
         tf.transform.translation.y = y
         tf.transform.translation.z = z
         tf.transform.rotation = odom.pose.pose.orientation
+        self.poll_stage = 'tf'
         self.tf.sendTransform(tf)
         joint = JointState()
         joint.header.stamp = stamp
@@ -150,6 +186,7 @@ class Bridge(Node):
         joint.name = [name + '_wheel_joint' for name in WHEELS]
         joint.position = [float(x) for x in d['wheel_position']]
         joint.velocity = [float(x) for x in d['wheel_velocity']]
+        self.poll_stage = 'joint_pub'
         self.joint_pub.publish(joint)
         scan = LaserScan()
         scan.header.stamp = stamp
@@ -162,6 +199,7 @@ class Bridge(Node):
         scan.range_min = 0.05
         scan.range_max = 16.0
         scan.ranges = [math.inf if r is None else float(r) for r in d['scan']]
+        self.poll_stage = 'scan_pub'
         self.scan_pub.publish(scan)
         imu = Imu()
         imu.header.stamp = stamp
@@ -176,6 +214,7 @@ class Bridge(Node):
         imu.linear_acceleration.x = float(d['accel'][0])
         imu.linear_acceleration.y = float(d['accel'][1])
         imu.linear_acceleration.z = float(d['accel'][2])
+        self.poll_stage = 'imu_pub'
         self.imu_pub.publish(imu)
         rng = Range()
         rng.header.stamp = stamp
@@ -185,21 +224,29 @@ class Bridge(Node):
         rng.min_range = 0.05
         rng.max_range = 4.0
         rng.range = math.inf if d['front_range'] is None else float(d['front_range'])
+        self.poll_stage = 'range_pub'
         self.range_pub.publish(rng)
         bumper = Bool()
         bumper.data = d['bumper']
+        self.poll_stage = 'bumper_pub'
         self.bumper_pub.publish(bumper)
         light = Bool()
         light.data = bool(d.get('headlights', False))
+        self.poll_stage = 'lights_pub'
         self.lights_pub.publish(light)
         line = Int32()
         line.data = -1 if d.get('line_darkness') is None else d['line_darkness']
+        self.poll_stage = 'line_pub'
         self.line_pub.publish(line)
         ticks = Int64MultiArray()
         ticks.data = list(d['encoder_ticks'])
+        self.poll_stage = 'ticks_pub'
         self.ticks_pub.publish(ticks)
+        self.poll_stage = 'idle'
 
     def destroy_node(self):
+        self.diagnostics_stop.set()
+        self.diagnostics_thread.join(timeout=1.0)
         self.transport.close()
         return super().destroy_node()
 
@@ -211,6 +258,8 @@ def main(args=None):
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
+        # ros2 launch can forward SIGINT after the process group already received it.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
