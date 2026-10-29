@@ -516,6 +516,15 @@ class App(tk.Tk):
             return
         status = state.get('status', 'Ожидание робота')
         self.banner.set('Робот подключён · измерения поступают · управление из программы' if status.startswith('connected:') else status)
+        if state.get('telemetry_fresh') is False:
+            for index in range(4):
+                values = list(self.wheel_table.item(str(index), 'values'))
+                self.wheel_table.item(str(index), values=(values[0], '—', '—'))
+            self.darkness_text.set('Нет свежих измерений')
+            self.metrics.set('Бампер и фары: нет свежих данных')
+            self.imu_text.set('IMU: нет свежих данных')
+            self.draw_scan([])
+            return
         counts = state.get('encoder_ticks', [])
         speeds = state.get('wheel_velocity', [])
         for index, (count, speed) in enumerate(zip(counts, speeds)):
