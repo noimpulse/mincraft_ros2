@@ -20,7 +20,7 @@ class Worker(Node):
         self.progress = None
         self.kept = [self.create_subscription(String, 'telemetry', self.telemetry, qos_profile_sensor_data), self.create_subscription(String, 'status', lambda m: self.state.update(status=m.data), 10)]
         threading.Thread(target=self.read, daemon=True).start()
-        self.timer = self.create_timer(0.15, self.tick, clock=Clock(clock_type=ClockType.SYSTEM_TIME))
+        self.timer = self.create_timer(0.15, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def telemetry(self, msg):
         try:
