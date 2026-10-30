@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Developer-only release packaging. Python 3.10+, standard library, no GUI dependency."""
+import argparse
+import ast
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+EXCLUDED = {'.git', '.gradle', '__pycache__', 'build', 'dist', 'install', 'log', '.pytest_cache'}
+
+
+def source_files(folder, tests=True):
+    for path in sorted(folder.rglob('*')):
+        relative = path.relative_to(folder)
+        if not path.is_file() or any(part in EXCLUDED for part in relative.parts):
+            continue
+        if not tests and any(part in {'tests', 'test'} for part in relative.parts):
+            continue
+        if path.suffix in {'.pyc', '.class', '.run', '.zip'}:
+            continue
+        yield path
+
+
+def copy_clean(source, destination, tests=False):
+    for path in source_files(source, tests=tests):
+        target = destination / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+
+
+def validate_jar(path):
+    with zipfile.ZipFile(path) as archive:
+        manifest = json.loads(archive.read('fabric.mod.json'))
+        if manifest['id'] != 'rosrobot' or manifest['version'] != VERSION:
+            raise ValueError('The bundled production mod must match release '+VERSION)
+        robot = archive.read('dev/rosrobot/RobotEntity.class')
+        if b'net/minecraft/class_1297' not in robot or b'force_dynamics' not in robot:
+            raise ValueError('Expected an intermediary production JAR with force dynamics')
+
+
+def prepare(stage, jar):
+    for name in ('robot_studio', 'scripts', 'examples', 'templates'):
+        copy_clean(ROOT / 'studio' / name, stage / name)
+    for name in ('run.sh', 'icon.svg'):
+        shutil.copy2(ROOT / 'studio' / name, stage / name)
+    for name in ('help.md', 'physics.md'):
+        target = stage / 'docs' / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / 'docs' / name, target)
+    copy_clean(ROOT / 'ros2_ws' / 'src', stage / 'payload/ros2_ws/src')
+    shutil.copy2(jar, stage / 'payload/rosrobot-studio.jar')
+    shutil.copy2(ROOT / 'ros2_ws/src/minecraft_robot_bridge/rviz/minecraft_robot.rviz', stage / 'payload/robot.rviz')
+    metadata = dict(version=VERSION, minecraft='1.20.1', fabric_loader='0.20.0', java=27,
+                    ros='jazzy', ubuntu='24.04', motor_interface='encoder_velocity', darkness_adc=[0, 4095])
+    (stage / 'release.json').write_text(json.dumps(metadata, indent=2)+'\n', encoding='utf-8')
+    for path in source_files(stage):
+        if path.suffix in {'.py', '.sh', '.md', '.json', '.xml', '.urdf', '.rviz', '.cfg'}:
+            content = path.read_text(encoding='utf-8')
+            path.write_text(content, encoding='utf-8', newline='\n')
+            if path.suffix == '.py':
+                ast.parse(content, filename=str(path))
+
+
+def payload_bytes(stage):
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode='w', format=tarfile.PAX_FORMAT) as archive:
+        for path in source_files(stage):
+            info = archive.gettarinfo(str(path), arcname=path.relative_to(stage).as_posix())
+            info.uid = info.gid = 0
+            info.uname = info.gname = ''
+            info.mtime = 0
+            info.mode = 0o755 if path.suffix == '.sh' else 0o644
+            with path.open('rb') as reader:
+                archive.addfile(info, reader)
+    compressed = io.BytesIO()
+    with gzip.GzipFile(fileobj=compressed, mode='wb', filename='', mtime=0) as compressor:
+        compressor.write(stream.getvalue())
+    return compressed.getvalue()
+
+
+def source_zip(output):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for path in source_files(ROOT):
+            info = zipfile.ZipInfo('MinecraftRobotStudio/'+path.relative_to(ROOT).as_posix(), (2026, 10, 20, 0, 0, 0))
+            info.create_system = 3
+            mode = 0o100755 if path.suffix == '.sh' or path.name == 'gradlew' else 0o100644
+            info.external_attr = mode << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, path.read_bytes())
+
+
+def build(output, jar=None, rebuild_mod=False, source_output=None):
+    with tempfile.TemporaryDirectory(prefix='robot-studio-release-') as temporary:
+        work = Path(temporary)
+        if rebuild_mod:
+            mod = work / 'mod'
+            copy_clean(ROOT / 'mod', mod, tests=True)
+            wrapper = mod / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
+            command = [str(wrapper), 'build', '--no-daemon']
+            if os.name != 'nt':
+                command.insert(0, 'bash')
+            subprocess.run(command, cwd=mod, check=True)
+            jar = mod / 'build/libs' / ('rosrobot-'+VERSION+'.jar')
+        jar = jar or ROOT / 'mod/prebuilt' / ('rosrobot-'+VERSION+'.jar')
+        validate_jar(jar)
+        stage = work / 'app'
+        stage.mkdir()
+        prepare(stage, jar)
+        body = payload_bytes(stage)
+        header = (ROOT / 'tools/installer-header.sh').read_text(encoding='utf-8')
+        header = header.replace('DIGEST', hashlib.sha256(body).hexdigest())
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(header.encode('utf-8')+body)
+        output.chmod(0o755)
+    artifacts = [output]
+    if source_output:
+        source_zip(source_output)
+        artifacts.append(source_output)
+    lines = []
+    for artifact in artifacts:
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        lines.append(digest+'  '+artifact.name)
+        print(artifact)
+    (output.parent / 'SHA256SUMS.txt').write_text('\n'.join(lines)+'\n', encoding='utf-8')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, default=ROOT / 'dist' / ('MinecraftRobotStudio-'+VERSION+'.run'))
+    parser.add_argument('--source-zip', type=Path)
+    choices = parser.add_mutually_exclusive_group()
+    choices.add_argument('--mod-jar', type=Path)
+    choices.add_argument('--build-mod', action='store_true')
+    args = parser.parse_args()
+    build(args.output.resolve(), args.mod_jar, args.build_mod, args.source_zip)
