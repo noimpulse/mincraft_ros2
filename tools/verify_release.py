@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Check release integrity and contract without installing or executing the application."""
+import argparse
+import ast
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+import xml.etree.ElementTree as ET
+
+
+def verify(path):
+    raw = path.read_bytes()
+    marker = b'\n__ROBOT_STUDIO_PAYLOAD__\n'
+    header, body = raw.split(marker, 1)
+    assert hashlib.sha256(body).hexdigest().encode() in header, 'Payload SHA256 mismatch'
+    with tarfile.open(fileobj=io.BytesIO(body), mode='r:gz') as archive:
+        files = {}
+        for member in archive.getmembers():
+            name = PurePosixPath(member.name)
+            assert not name.is_absolute() and '..' not in name.parts, 'Unsafe payload path'
+            assert member.isfile(), 'Unexpected archive member type'
+            assert not set(name.parts) & {'tools', 'tests', 'test', '.gradle', '__pycache__'}, 'Developer debris in runtime'
+            files[str(name)] = archive.extractfile(member).read()
+    metadata = json.loads(files['release.json'])
+    assert metadata['version'] == '2.0.0'
+    assert metadata['motor_interface'] == 'encoder_velocity' and metadata['darkness_adc'] == [0, 4095]
+    assert len([name for name in files if name.startswith('examples/') and name.endswith('.py')]) == 14
+    assert files['docs/help.md'].decode().count('\n## ') >= 14
+    app = ast.parse(files['robot_studio/app.py'].decode())
+    cls = next(node for node in app.body if isinstance(node, ast.ClassDef) and node.name == 'App')
+    methods = {node.name for node in cls.body if isinstance(node, ast.FunctionDef)}
+    assert not methods & {'build_studio', 'build_mod', 'save_log', 'key_down', 'pad_down'}
+    client = ast.parse(files['payload/ros2_ws/src/minecraft_robot_bridge/minecraft_robot_bridge/client.py'].decode())
+    robot = next(node for node in client.body if isinstance(node, ast.ClassDef) and node.name == 'Robot')
+    assert not {node.name for node in robot.body if isinstance(node, ast.FunctionDef)} & {'move', 'turn', 'drive', 'power', 'run'}
+    package = ET.fromstring(files['payload/ros2_ws/src/minecraft_robot_bridge/package.xml'])
+    assert package.find('version').text == metadata['version']
+    assert not any(node.text == 'ament_python' for node in package.findall('buildtool_depend'))
+    urdf = ET.fromstring(files['payload/ros2_ws/src/minecraft_robot_bridge/urdf/robot.urdf'])
+    assert len([link for link in urdf.findall('link') if link.attrib['name'].startswith('line_')]) == 1
+    with zipfile.ZipFile(io.BytesIO(files['payload/rosrobot-studio.jar'])) as jar:
+        assert json.loads(jar.read('fabric.mod.json'))['version'] == metadata['version']
+        robot_class = jar.read('dev/rosrobot/RobotEntity.class')
+        assert int.from_bytes(robot_class[6:8], 'big') == 71
+        assert b'net/minecraft/class_1297' in robot_class and b'force_dynamics' in robot_class
+        assert not any(value in robot_class for value in (b'line_blocks', b'line_detected', b'getTranslationKey'))
+        assert jar.read('dev/rosrobot/Terrain.class') and jar.read('dev/rosrobot/Surface.class')
+    for name, data in files.items():
+        if name.endswith('.py'):
+            ast.parse(data.decode('utf-8'), filename=name)
+    bash = 'C:/Program Files/Git/bin/bash.exe' if os.name == 'nt' else shutil.which('bash')
+    if bash and Path(bash).is_file():
+        with tempfile.TemporaryDirectory(prefix='studio-verify-') as temporary:
+            script = Path(temporary) / 'check.sh'
+            for name, data in [('installer', header+b'\n')]+[(n, d) for n, d in files.items() if n.endswith('.sh')]:
+                script.write_bytes(data)
+                subprocess.run([bash, '-n', str(script)], check=True, capture_output=True)
+    print('PASS: SHA256, safe minimal payload, Python/Bash syntax, aligned versions, one ADC sensor, encoder-only API, force model and removed UI actions')
+    print('Installer SHA256:', hashlib.sha256(raw).hexdigest())
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('installer', type=Path)
+    verify(parser.parse_args().installer)
