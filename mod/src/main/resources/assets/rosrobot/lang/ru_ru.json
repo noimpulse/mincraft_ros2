@@ -1,1 +1,5 @@
-{"key.rosrobot.camera":"Камера робота от первого лица","category.rosrobot":"ROS Robot"}
+{
+  "key.rosrobot.camera": "Камера робота от первого лица",
+  "category.rosrobot": "ROS Robot",
+  "block.rosrobot.ramp": "Пандус робота"
+}
