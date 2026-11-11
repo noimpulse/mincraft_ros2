@@ -10,6 +10,10 @@ import java.util.UUID;
 public final class BridgeServer implements AutoCloseable {
     public record Command(UUID robot, double[] wheels, boolean headlights, long received) {}
     public volatile Command command;
+    private volatile boolean camera,lossless;
+    boolean lossless(){return lossless;}
+    boolean connected(){return peer!=null;}
+    boolean cameraRequested(){return connected() && camera;}
     public volatile String telemetry;
     private volatile boolean running = true;
     private volatile Socket peer;
@@ -63,6 +67,8 @@ public final class BridgeServer implements AutoCloseable {
             boolean lights = obj.has("headlights") && obj.get("headlights").getAsBoolean();
             if(obj.has("drive_mode") && !obj.get("drive_mode").getAsString().equals("velocity"))
                 throw new IllegalArgumentException("Only encoder velocity control is supported");
+            lossless=obj.has("lossless") && obj.get("lossless").getAsBoolean();
+            camera=obj.has("camera") && obj.get("camera").getAsBoolean();
             command = new Command(id, w, lights, System.nanoTime());
         } catch (RuntimeException ex) { command = null; throw new IOException("Invalid command", ex); }
     }
