@@ -45,4 +45,29 @@ final class CameraLink {
             });
         });
     }
+    static void expose(RobotEntity r,JsonObject frame,Perception fallback){
+        ServerPlayerEntity player=r.getServer().getPlayerManager().getPlayerList().stream()
+            .filter(p->p.getWorld()==r.getWorld() && p.squaredDistanceTo(r)<90*90
+                && (r.getServer().isHost(p.getGameProfile()) || p.hasPermissionLevel(2))
+                && ServerPlayNetworking.canSend(p,REQUEST))
+            .min(Comparator.comparingDouble(p->p.squaredDistanceTo(r))).orElse(null);
+        if(player==null){reset();}
+        else {
+            if(!r.getUuid().equals(robot) || !player.getUuid().equals(sender))reset();
+            sender=player.getUuid();robot=r.getUuid();
+            boolean lossless=RosRobotMod.bridge.lossless();
+            if(!lossless || RosRobotMod.ticks%10==0){
+                var buf=PacketByteBufs.create();
+                buf.writeUuid(robot);buf.writeInt(r.getId());buf.writeLong(RosRobotMod.ticks);
+                buf.writeBoolean(lossless);
+                ServerPlayNetworking.send(player,REQUEST,buf);
+            }
+            if(pixels!=null){
+                frame.addProperty(png?"png":"jpeg",pixels);frame.addProperty("vfov",fov);
+                frame.addProperty("image_tick",lastImage);pixels=null;
+            }
+        }
+        if(RosRobotMod.ticks-lastImage>20 && RosRobotMod.ticks%4==0)
+            frame.addProperty("rgb",fallback.image());
+    }
 }
