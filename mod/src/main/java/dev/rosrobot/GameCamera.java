@@ -36,4 +36,28 @@ final class GameCamera extends Camera {
         setPos(robot.getPos().add(Math.cos(h)*x-Math.sin(h)*y,robot.lift()+z,-Math.sin(h)*x-Math.cos(h)*y));
         setRotation(robot.getYaw(),(float)-Math.toDegrees(p));
     }
+    private static byte[] encode(NativeImage image,boolean lossless)throws IOException{
+        int w=image.getWidth(),h=image.getHeight();
+        BufferedImage rgb=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
+        int[] row=new int[w];
+        for(int y=0;y<h;y++){
+            for(int x=0;x<w;x++){
+                int abgr=image.getColor(x,y);
+                row[x]=Integer.reverseBytes(abgr)>>>8;
+            }
+            rgb.setRGB(0,y,w,1,row,0,w);
+        }
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        if(lossless){
+            if(!ImageIO.write(rgb,"png",out))throw new IOException("No PNG encoder");
+            return out.toByteArray();
+        }
+        var writer=ImageIO.getImageWritersByFormatName("jpeg").next();
+        try(var stream=new javax.imageio.stream.MemoryCacheImageOutputStream(out)){
+            var params=writer.getDefaultWriteParam();
+            params.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);params.setCompressionQuality(.96f);
+            writer.setOutput(stream);writer.write(null,new IIOImage(rgb,null,null),params);
+        }finally{writer.dispose();}
+        return out.toByteArray();
+    }
 }
