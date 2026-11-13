@@ -19,6 +19,7 @@ public final class RobotEntity extends Entity {
     private final DriveDynamics drive = new DriveDynamics();
     private final double[] position = drive.position;
     private double vx, vy, vz, omega, ax, ay, az, vertical;
+    Course course;
     private boolean bumper;
     private long bumperUntil;
     private final long[] encoderTicks=new long[4];
@@ -35,11 +36,12 @@ public final class RobotEntity extends Entity {
     @Override public boolean isCollidable() { return true; }
     @Override protected void readCustomDataFromNbt(NbtCompound nbt) {
         for (int i=0; i<4; i++) position[i] = nbt.getDouble("wheel" + i);
-        drive.reset(); vertical = 0;
+        course=Course.load(nbt); drive.reset(); vertical = 0;
         for(int i=0;i<4;i++) encoderTicks[i]=Math.round(position[i]*ENCODER_CPR/(2*Math.PI));
     }
     @Override protected void writeCustomDataToNbt(NbtCompound nbt) {
         for (int i=0; i<4; i++) nbt.putDouble("wheel" + i, position[i]);
+        if(course!=null)course.save(nbt);
     }
     @Override public void tick() {
         super.tick();
@@ -97,6 +99,7 @@ public final class RobotEntity extends Entity {
             bumperUntil=RosRobotMod.ticks+5;
             drive.collide(nx*cs+ny*sn,-nx*sn+ny*cs);
         }
+        if(course!=null)course.update(this);
         bumper=RosRobotMod.ticks<bumperUntil;
         if(headlights() && RosRobotMod.ticks%2==0 && getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
             for(BlockPos p:lightPositions()) {
