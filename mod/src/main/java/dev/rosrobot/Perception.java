@@ -65,4 +65,37 @@ final class Perception {
         frame.add("scan",RosRobotMod.JSON.toJsonTree(scan));
         frame.addProperty("xyz",Base64.getEncoder().encodeToString(Arrays.copyOf(points.array(),points.position())));
     }
+
+    /** Server-side pinhole RGB camera. Works without a player looking through the robot. */
+    String image() {
+        Vec3d eye=base.add(vector(.47,0,.64));
+        byte[] rgb=new byte[WIDTH*HEIGHT*3];
+        int i=0;
+        for(int v=0;v<HEIGHT;v++)for(int u=0;u<WIDTH;u++) {
+            Vec3d dir=vector(1,(63.5-u)/64,(35.5-v)/64).normalize();
+            Vec3d end=eye.add(dir.multiply(20));
+            var hit=cast(eye,end);
+            boolean sky=hit.getType()==HitResult.Type.MISS;
+            double distance=sky?20:eye.distanceTo(hit.getPos());
+            int color=0x9bc7ed;
+            double shade=1;
+            var world=robot.getWorld();
+            if(!sky) {
+                var p=hit.getBlockPos();
+                color=world.getBlockState(p).getMapColor(world,p).color;
+                double light=world.getLightLevel(p.offset(hit.getSide()),world.getAmbientDarkness())/15.0;
+                shade=(.15+.85*light)*switch(hit.getSide().getAxis()){case Y->1;case X->.83;case Z->.68;};
+            }
+            for(Box box:targets) {
+                var point=box.raycast(eye,end);
+                if(point.isPresent() && eye.distanceTo(point.get())<distance) {
+                    distance=eye.distanceTo(point.get()); color=0xaf7351;shade=.9;
+                }
+            }
+            double gain=shade*(1-.18*distance/20);
+            for(int shift=16;shift>=0;shift-=8)
+                rgb[i++]=(byte)Math.max(0,Math.min(255,Math.round(((color>>shift)&255)*gain+noise.nextGaussian()*1.5)));
+        }
+        return Base64.getEncoder().encodeToString(rgb);
+    }
 }
