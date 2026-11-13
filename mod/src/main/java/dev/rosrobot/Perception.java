@@ -49,4 +49,20 @@ final class Perception {
         int raw=Reflectance.darkness(world.getBlockState(hit.getBlockPos()).getMapColor(world,hit.getBlockPos()).color);
         return Math.max(0,Math.min(4095,raw+(int)Math.round(4*noise.nextGaussian())));
     }
+    void lidar(JsonObject frame) {
+        Vec3d start=base.add(vector(-.14,0,.84));
+        Double[] scan=new Double[360];
+        ByteBuffer points=ByteBuffer.allocate(9*360*12).order(ByteOrder.LITTLE_ENDIAN);
+        for(int ring=-4;ring<=4;ring++) {
+            double e=Math.toRadians(5*ring), z=Math.sin(e);
+            for(int i=0;i<360;i++) {
+                double a=Math.toRadians(i-180),x=Math.cos(e)*Math.cos(a),y=Math.cos(e)*Math.sin(a);
+                Double d=range(start,vector(x,y,z),16);
+                if(ring==0)scan[i]=d;
+                if(d!=null)points.putFloat((float)(x*d)).putFloat((float)(y*d)).putFloat((float)(z*d));
+            }
+        }
+        frame.add("scan",RosRobotMod.JSON.toJsonTree(scan));
+        frame.addProperty("xyz",Base64.getEncoder().encodeToString(Arrays.copyOf(points.array(),points.position())));
+    }
 }
