@@ -152,46 +152,40 @@ public final class RobotEntity extends Entity {
         for(double d=1;d<limit;d+=1.5) out.add(BlockPos.ofFloored(getX()+Math.cos(heading())*d,getY()+.6,getZ()-Math.sin(heading())*d));
         return out;
     }
-    /** One downward sensor: numerical darkness only, no material identity or line classifier. */
-    private Integer lineDarkness() {
-        double h=heading();
-        Vec3d start=getPos().add(Math.cos(h)*.30,.15,-Math.sin(h)*.30);
-        var hit=getWorld().raycast(new RaycastContext(start,start.add(0,-.8,0),
-            RaycastContext.ShapeType.COLLIDER,RaycastContext.FluidHandling.NONE,this));
-        if(hit.getType()==HitResult.Type.MISS) return null;
-        var state=getWorld().getBlockState(hit.getBlockPos());
-        return Reflectance.darkness(state.getMapColor(getWorld(),hit.getBlockPos()).color);
-    }
     public JsonObject snapshot() {
         JsonObject j=new JsonObject();
         j.addProperty("v",1); j.addProperty("type","telemetry"); j.addProperty("robot",getUuidAsString());
         j.addProperty("tick",RosRobotMod.ticks); j.addProperty("time",RosRobotMod.ticks*Drive.DT);
         j.addProperty("dimension",getWorld().getRegistryKey().getValue().toString());
-        j.add("accel",RosRobotMod.JSON.toJsonTree(new double[]{ax,ay,az}));
+        double cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll);
+        double normal=-sp*ax+cp*az;
+        j.add("accel",RosRobotMod.JSON.toJsonTree(new double[]{cp*ax+sp*az,cr*ay+sr*normal,-sr*ay+cr*normal}));
+        j.addProperty("course_complete",course!=null && course.finished());
         double[] encoded=new double[4];
         for(int i=0;i<4;i++) encoded[i]=encoderTicks[i]*(2*Math.PI/ENCODER_CPR);
         j.add("wheel_position",RosRobotMod.JSON.toJsonTree(encoded));
         j.add("wheel_velocity",RosRobotMod.JSON.toJsonTree(encoderVelocity));
         j.add("encoder_ticks",RosRobotMod.JSON.toJsonTree(encoderTicks));
         j.addProperty("encoder_cpr",ENCODER_CPR);
-        j.add("orientation",RosRobotMod.JSON.toJsonTree(new double[]{0,0,Math.sin(heading()/2),Math.cos(heading()/2)}));
-        j.add("angular_velocity",RosRobotMod.JSON.toJsonTree(new double[]{0,0,omega}));
-        List<Box> targets=getWorld().getOtherEntities(this,getBoundingBox().expand(16),
-            e->(e instanceof LivingEntity || e instanceof RobotEntity) && e.isAlive() && !e.isSpectator())
+        // ROS positive pitch points down. Compose yaw, negative terrain pitch, then roll.
+        double a=Math.cos(heading()/2),b=Math.sin(heading()/2),c=Math.cos(pitch/2),d=-Math.sin(pitch/2);
+        double e=Math.cos(roll/2),f=Math.sin(roll/2);
+        j.add("orientation",RosRobotMod.JSON.toJsonTree(new double[]{a*c*f-b*d*e,a*d*e+b*c*f,b*c*e-a*d*f,a*c*e+b*d*f}));
+        j.add("angular_velocity",RosRobotMod.JSON.toJsonTree(new double[]{rollRate+omega*sp,-pitchRate*cr+omega*sr*cp,pitchRate*sr+omega*cr*cp}));
+        List<Box> targets=getWorld().getOtherEntities(this,getBoundingBox().expand(21),
+            target->(target instanceof LivingEntity || target instanceof RobotEntity) && target.isAlive() && !target.isSpectator())
             .stream().map(Entity::getBoundingBox).toList();
-        JsonArray scan=new JsonArray();
-        for (int i=0;i<360;i++) {
-            Double r=ray(heading()-Math.PI+i*2*Math.PI/360,16,targets);
-            if(r==null) scan.add(JsonNull.INSTANCE); else scan.add(r);
-        }
-        j.add("scan",scan); Double front=ray(heading(),4,targets);
+        Perception sensors=new Perception(this,targets,pitch,roll,offset);
+        sensors.lidar(j);
+        Double front=sensors.front();
         j.add("front_range",front==null ? JsonNull.INSTANCE : new JsonPrimitive(front));
         j.addProperty("bumper",bumper);
         j.addProperty("headlights",headlights());
         j.addProperty("mod_version","2.0.0");
-        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics");
-        Integer darkness=lineDarkness();
+        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics,xyz,rgb,course");
+        Integer darkness=sensors.darkness();
         j.add("line_darkness",darkness==null?JsonNull.INSTANCE:new JsonPrimitive(darkness));
+        if(RosRobotMod.bridge.cameraRequested())CameraLink.expose(this,j,sensors);
         return j;
     }
 }
