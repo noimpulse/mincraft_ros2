@@ -20,6 +20,13 @@ public final class RobotEntity extends Entity {
     private final double[] position = drive.position;
     private double vx, vy, vz, omega, ax, ay, az, vertical;
     Course course;
+    private double pitch,roll,offset,pitchRate,rollRate;
+    private static final TrackedData<Float> TILT=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
+    private static final TrackedData<Float> BANK=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
+    private static final TrackedData<Float> LIFT=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
+    float tilt(){return dataTracker.get(TILT);}
+    float bank(){return dataTracker.get(BANK);}
+    float lift(){return dataTracker.get(LIFT);}
     private boolean bumper;
     private long bumperUntil;
     private final long[] encoderTicks=new long[4];
@@ -27,9 +34,10 @@ public final class RobotEntity extends Entity {
     public static final int ENCODER_CPR=Drive.ENCODER_CPR;
 
     public RobotEntity(EntityType<? extends RobotEntity> type, World world) { super(type, world); }
-    @Override protected void initDataTracker() { for (var p : PHASE) dataTracker.startTracking(p, 0f); dataTracker.startTracking(LIGHTS,false); }
+    @Override protected void initDataTracker() { for (var p : PHASE) dataTracker.startTracking(p, 0f); dataTracker.startTracking(LIGHTS,false);
+        dataTracker.startTracking(TILT,0f);dataTracker.startTracking(BANK,0f);dataTracker.startTracking(LIFT,0f); }
     public boolean headlights() { return dataTracker.get(LIGHTS); }
-    @Override protected float getEyeHeight(EntityPose pose, EntityDimensions dimensions) { return .74f; }
+    @Override protected float getEyeHeight(EntityPose pose, EntityDimensions dimensions) { return .78f; }
     @Override public float getStepHeight() { return .12f; }
     public float phase(int wheel) { return dataTracker.get(PHASE.get(wheel)); }
     public double heading() { return Math.toRadians(-getYaw() - 90); }
@@ -53,11 +61,15 @@ public final class RobotEntity extends Entity {
         boolean[] contacts=new boolean[4];
         Surface[] surfaces=new Surface[4];
         double[] heights={Double.NaN,Double.NaN,Double.NaN,Double.NaN};
+        boolean ramp=false;
+        for(BlockPos b:BlockPos.iterate(getBlockPos().add(-1,-1,-1),getBlockPos().add(1,0,1)))
+            if(getWorld().getBlockState(b).isOf(RosRobotMod.RAMP)){ramp=true;break;}
+        double sum=0;int supported=0;
         for(int i=0;i<4;i++) {
-            double x=i<2?.36:-.36, left=i%2==0?.42:-.42;
+            double x=(i<2?1:-1)*DriveDynamics.WHEELBASE/2, left=(i%2==0?1:-1)*Drive.TRACK/2;
             Vec3d p=getPos().add(Math.cos(heading())*x-Math.sin(heading())*left,.12,
                 -Math.sin(heading())*x-Math.cos(heading())*left);
-            var h=getWorld().raycast(new RaycastContext(p,p.add(0,-.35,0),RaycastContext.ShapeType.COLLIDER,RaycastContext.FluidHandling.NONE,this));
+            var h=getWorld().raycast(new RaycastContext(p,p.add(0,ramp?-.58:-.35,0),RaycastContext.ShapeType.COLLIDER,RaycastContext.FluidHandling.NONE,this));
             contacts[i]=h.getType()!=HitResult.Type.MISS;
             surfaces[i]=Surface.FIRM;
             if(contacts[i]) {
@@ -66,11 +78,15 @@ public final class RobotEntity extends Entity {
                 boolean wet=!block.getFluidState().isEmpty()
                     || (getWorld().isRaining() && getWorld().isSkyVisible(h.getBlockPos().up()));
                 if(wet) surfaces[i]=surfaces[i].wet();
-                heights[i]=h.getPos().y;
+                heights[i]=h.getPos().y;sum+=heights[i];supported++;
             }
         }
-        double pitch=terrainSlope(heights[0],heights[1],heights[2],heights[3],DriveDynamics.WHEELBASE);
-        double roll=terrainSlope(heights[0],heights[2],heights[1],heights[3],Drive.TRACK);
+        double oldPitch=pitch,oldRoll=roll;
+        pitch=terrainSlope(heights[0],heights[1],heights[2],heights[3],DriveDynamics.WHEELBASE);
+        roll=terrainSlope(heights[0],heights[2],heights[1],heights[3],Drive.TRACK);
+        offset=ramp && supported>0?Math.max(-.32,Math.min(0,sum/supported-getY())):0;
+        pitchRate=(pitch-oldPitch)/Drive.DT;rollRate=(roll-oldRoll)/Drive.DT;
+        dataTracker.set(TILT,(float)pitch);dataTracker.set(BANK,(float)roll);dataTracker.set(LIFT,(float)offset);
         drive.step(valid?c.wheels():new double[4],contacts,surfaces,pitch,roll);
         for(int i=0;i<4;i++) {
             long count=Math.round(position[i]*ENCODER_CPR/(2*Math.PI));
@@ -81,10 +97,10 @@ public final class RobotEntity extends Entity {
         boolean ground = isOnGround();
         double turn = drive.angular;
         double theta = heading() + turn * Drive.DT / 2;
-        double forward = drive.forward;
+        double forward = drive.forward*Math.cos(pitch);
         double oldX = getX(), oldY = getY(), oldZ = getZ();
         // Vertical is m/s; drag and gravity are integrated in seconds, not blocks/tick.
-        vertical=ground?-.1:vertical+(-9.81-.147*vertical*Math.abs(vertical)/DriveDynamics.MASS)*Drive.DT;
+        vertical=ground?(ramp?-1.5:-.1):vertical+(-9.81-.147*vertical*Math.abs(vertical)/DriveDynamics.MASS)*Drive.DT;
         move(MovementType.SELF,new Vec3d((Math.cos(theta)*forward-Math.sin(theta)*drive.lateral)*Drive.DT,
             vertical*Drive.DT,(-Math.sin(theta)*forward-Math.cos(theta)*drive.lateral)*Drive.DT));
         if (isOnGround() || verticalCollision) vertical = 0;
