@@ -18,6 +18,20 @@ public final class RobotClient implements ClientModInitializer {
     private RobotEntity camera;
     private Perspective previous;
     @Override public void onInitializeClient() {
+        net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.register(ctx ->
+            ctx.modifyModelAfterBake().register((model,info)->{
+                if(model==null || info.id()==null || !"rosrobot".equals(info.id().getNamespace()))return model;
+                String path=info.id().getPath();
+                if(model instanceof RampModel)return model;
+                if(path.equals("ramp") && info.id() instanceof net.minecraft.client.util.ModelIdentifier id){
+                    var variant=java.util.regex.Pattern.compile("facing=(north|south|east|west),part=([0-3])").matcher(id.getVariant());
+                    if(variant.matches())return RampModel.bake(model,net.minecraft.util.math.Direction.byName(variant.group(1)),Integer.parseInt(variant.group(2)));
+                }
+                if(!path.startsWith("block/ramp_"))return model;
+                String[] parts=path.split("_");
+                return RampModel.bake(model,net.minecraft.util.math.Direction.byName(parts[1]),Integer.parseInt(parts[2]));
+            }));
+        GameCamera.register();
         EntityRendererRegistry.register(RosRobotMod.ROBOT,Renderer::new);
         var key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.rosrobot.camera",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_R,"category.rosrobot"));
         ClientTickEvents.END_CLIENT_TICK.register(client->{
@@ -68,9 +82,15 @@ public final class RobotClient implements ClientModInitializer {
             box(m,v,l,0xb7cad8,0,0,0,.10f,.10f,.20f);
         }
         @Override public void render(RobotEntity r,float yaw,float delta,MatrixStack m,VertexConsumerProvider provider,int light) {
-            if(MinecraftClient.getInstance().getCameraEntity()==r && MinecraftClient.getInstance().options.getPerspective()==Perspective.FIRST_PERSON)return;
+            if(MinecraftClient.getInstance().getCameraEntity()==r && (MinecraftClient.getInstance().gameRenderer.getCamera() instanceof GameCamera || MinecraftClient.getInstance().options.getPerspective()==Perspective.FIRST_PERSON))return;
             VertexConsumer v=provider.getBuffer(RenderLayer.getEntityCutoutNoCull(TEX));m.push();m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw-90));
-            box(m,v,light,0x202b3a,0,.32f,0,.96f,.18f,.64f);
+            m.translate(0,r.lift(),0);
+            m.multiply(RotationAxis.POSITIVE_Z.rotation(r.tilt()));
+            m.multiply(RotationAxis.POSITIVE_X.rotation(r.bank()));
+            box(m,v,light,0x202b3a,0,.32f,0,1.21f,.18f,.69f);
+            box(m,v,light,0x192331,.40f,.60f,0,.13f,.16f,.19f);
+            box(m,v,light,0x419ee5,.468f,.64f,0,.01f,.08f,.08f);
+            box(m,v,light,0x090f17,.476f,.64f,0,.01f,.045f,.045f);
             box(m,v,light,0x101820,.30f,.15f,0,.10f,.06f,.08f);
             box(m,v,15728880,0xe34358,.30f,.115f,0,.04f,.01f,.04f);
             box(m,v,light,0x287d88,-.03f,.45f,0,.82f,.18f,.60f);
@@ -81,14 +101,14 @@ public final class RobotClient implements ClientModInitializer {
                 box(m,v,light,0x8298a8,.36f,.24f,s,.07f,.07f,.22f);box(m,v,light,0x8298a8,-.36f,.24f,s,.07f,.07f,.22f);
             }
             for(int i=0;i<4;i++) { m.push();m.translate(i<2?.36:-.36,.20,i%2==0?-.42:.42);wheel(m,v,light,r.phase(i));m.pop(); }
-            box(m,v,light,0x151d2b,.52f,.28f,0,.09f,.10f,.80f);box(m,v,light,0x151d2b,-.52f,.28f,0,.09f,.10f,.80f);
+            box(m,v,light,0x151d2b,.61f,.28f,0,.09f,.10f,.96f);box(m,v,light,0x151d2b,-.61f,.28f,0,.09f,.10f,.96f);
             for(float s:new float[]{-.22f,.22f}) {
                 box(m,v,light,0x151d2b,.46f,.46f,s,.12f,.15f,.15f);
                 box(m,v,r.headlights()?15728880:light,r.headlights()?0xfff4bb:0x8f9da4,.53f,.46f,s,.02f,.10f,.11f);
                 box(m,v,light,0xc43143,-.49f,.42f,s,.025f,.08f,.12f);
             }
-            box(m,v,light,0x8298a8,-.14f,.66f,0,.06f,.22f,.06f);
-            m.push();m.translate(-.14,.77,0);m.multiply(RotationAxis.POSITIVE_Y.rotation((r.age+delta)*.12f));
+            box(m,v,light,0x8298a8,-.14f,.69f,0,.06f,.30f,.06f);
+            m.push();m.translate(-.14,.84,0);m.multiply(RotationAxis.POSITIVE_Y.rotation((r.age+delta)*.12f));
             box(m,v,light,0x1c2938,0,0,0,.24f,.10f,.24f);box(m,v,15728880,0x36e0bb,0,.01f,0,.25f,.025f,.25f);m.pop();
             m.pop();super.render(r,yaw,delta,m,provider,light);
         }
