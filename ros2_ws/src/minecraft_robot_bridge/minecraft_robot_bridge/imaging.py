@@ -31,3 +31,34 @@ def point_cloud(stamp, data):
     msg.is_bigendian, msg.is_dense = False, True
     msg.point_step, msg.row_step, msg.data = 12, len(data), array('B', data)
     return msg
+
+
+def unpack_image(data, vfov, codec='jpeg'):
+    from PIL import Image
+    with Image.open(io.BytesIO(data), formats=[codec.upper()]) as frame:
+        w, h = frame.size
+        if not (1 < w <= 1920 and 1 < h <= 1080 and 1 < vfov < 179):
+            raise ValueError('invalid game camera dimensions or field of view')
+        focal = h/(2*math.tan(math.radians(vfov)/2))
+        return frame.convert('RGB').tobytes(), w, h, focal
+
+
+def calibration(w, h, f):
+    cx, cy = (w-1)/2, (h-1)/2
+    return ([f, 0., cx, 0., f, cy, 0., 0., 1.],
+            [f, 0., cx, 0., 0., f, cy, 0., 0., 0., 1., 0.])
+
+
+def camera(stamp, data, width=WIDTH, height=HEIGHT, focal=FOCAL):
+    from sensor_msgs.msg import CameraInfo, Image
+    image, info = Image(), CameraInfo()
+    image.header.stamp, image.header.frame_id = stamp, 'camera_optical_frame'
+    info.header = image.header
+    image.width = info.width = width
+    image.height = info.height = height
+    image.encoding, image.step, image.data = 'rgb8', width*3, array('B', data)
+    info.distortion_model = 'plumb_bob'
+    info.d = [0.]*5
+    info.k, info.p = calibration(width, height, focal)
+    info.r = [1.,0.,0.,0.,1.,0.,0.,0.,1.]
+    return image, info
