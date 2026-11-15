@@ -1,0 +1,6 @@
+accessWidener v2 named
+accessible field net/minecraft/client/MinecraftClient framebuffer Lnet/minecraft/client/gl/Framebuffer;
+mutable field net/minecraft/client/MinecraftClient framebuffer Lnet/minecraft/client/gl/Framebuffer;
+accessible field net/minecraft/client/render/GameRenderer camera Lnet/minecraft/client/render/Camera;
+mutable field net/minecraft/client/render/GameRenderer camera Lnet/minecraft/client/render/Camera;
+accessible method net/minecraft/client/render/GameRenderer getFov (Lnet/minecraft/client/render/Camera;FZ)D
