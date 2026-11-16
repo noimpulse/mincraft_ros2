@@ -9,7 +9,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock as ClockMessage
 from sensor_msgs.msg import LaserScan, Imu, JointState, Range
@@ -17,7 +17,7 @@ from std_msgs.msg import Float64, Float64MultiArray, Bool, String, Int64MultiArr
 from tf2_ros import TransformBroadcaster
 from .protocol import WHEELS
 from .transport import Transport
-from .control import EncoderOdometry
+from .control import EncoderOdometry, wheel_speeds, tilt
 from .commands import Commands, decode_request
 
 def quaternion(q, yaw):
@@ -46,6 +46,7 @@ class Bridge(Node):
         self.subscriptions_kept = [self.create_subscription(Float64, f'wheels/{name}/command', lambda msg, i=i: self.one_wheel(i, msg), 10) for i, name in enumerate(WHEELS)]
         self.subscriptions_kept.append(self.create_subscription(Float64MultiArray, 'wheel_commands', self.all_wheels, 10))
         self.subscriptions_kept.extend([self.create_subscription(String, 'command', self.command, 10), self.create_subscription(Bool, 'headlights/command', self.lights, 10)])
+        self.subscriptions_kept.append(self.create_subscription(Twist, 'cmd_vel', self.velocity, 1))
         self.scan_pub = self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
         self.imu_pub = self.create_publisher(Imu, 'imu', qos_profile_sensor_data)
         self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
@@ -88,6 +89,12 @@ class Bridge(Node):
     def all_wheels(self, msg):
         try:
             self.transport.set_all(list(msg.data))
+        except ValueError as ex:
+            self.get_logger().warning(str(ex))
+
+    def velocity(self, msg):
+        try:
+            self.transport.set_all(wheel_speeds(msg.linear.x, msg.angular.z))
         except ValueError as ex:
             self.get_logger().warning(str(ex))
 
