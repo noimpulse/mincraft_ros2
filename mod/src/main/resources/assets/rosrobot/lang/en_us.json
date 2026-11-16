@@ -1,1 +1,5 @@
-{"key.rosrobot.camera":"Robot first-person camera","category.rosrobot":"ROS Robot"}
+{
+  "key.rosrobot.camera": "Robot first-person camera",
+  "category.rosrobot": "ROS Robot",
+  "block.rosrobot.ramp": "Robot ramp"
+}
