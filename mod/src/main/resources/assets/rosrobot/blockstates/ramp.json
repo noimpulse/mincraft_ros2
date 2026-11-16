@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "facing=east,part=0": {
+      "model": "rosrobot:block/ramp_east_0"
+    },
+    "facing=east,part=1": {
+      "model": "rosrobot:block/ramp_east_1"
+    },
+    "facing=east,part=2": {
+      "model": "rosrobot:block/ramp_east_2"
+    },
+    "facing=east,part=3": {
+      "model": "rosrobot:block/ramp_east_3"
+    },
+    "facing=west,part=0": {
+      "model": "rosrobot:block/ramp_west_0"
+    },
+    "facing=west,part=1": {
+      "model": "rosrobot:block/ramp_west_1"
+    },
+    "facing=west,part=2": {
+      "model": "rosrobot:block/ramp_west_2"
+    },
+    "facing=west,part=3": {
+      "model": "rosrobot:block/ramp_west_3"
+    },
+    "facing=south,part=0": {
+      "model": "rosrobot:block/ramp_south_0"
+    },
+    "facing=south,part=1": {
+      "model": "rosrobot:block/ramp_south_1"
+    },
+    "facing=south,part=2": {
+      "model": "rosrobot:block/ramp_south_2"
+    },
+    "facing=south,part=3": {
+      "model": "rosrobot:block/ramp_south_3"
+    },
+    "facing=north,part=0": {
+      "model": "rosrobot:block/ramp_north_0"
+    },
+    "facing=north,part=1": {
+      "model": "rosrobot:block/ramp_north_1"
+    },
+    "facing=north,part=2": {
+      "model": "rosrobot:block/ramp_north_2"
+    },
+    "facing=north,part=3": {
+      "model": "rosrobot:block/ramp_north_3"
+    }
+  }
+}
