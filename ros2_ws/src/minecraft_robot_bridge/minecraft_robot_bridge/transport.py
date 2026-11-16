@@ -18,6 +18,8 @@ class Transport:
         self.headlights = False
         self.generation = 0
         self.status = 'disconnected'
+        self.camera = False
+        self.lossless = False
         self.rx_frames = 0
         self.last_rx = None
         self.last_tick = None
@@ -65,7 +67,8 @@ class Transport:
                         self.headlights = False
                         self.generation += 1
                         self.status = 'connected; waiting for robot'
-                    buf = b''
+                    buf = bytearray()
+                    search_from = 0
                     last_rx = time.monotonic()
                     next_send = 0.0
                     while not self.stop.is_set():
@@ -74,7 +77,7 @@ class Transport:
                             raise TimeoutError('no telemetry for 1 second')
                         if now >= next_send:
                             with self.lock:
-                                packet = command(self.robot, self.targets.sample(now), self.headlights) if self.robot else None
+                                packet = command(self.robot, self.targets.sample(now), self.headlights, self.camera, self.lossless) if self.robot else None
                             if packet:
                                 s.sendall(packet)
                             next_send = now + 0.05
@@ -84,10 +87,16 @@ class Transport:
                             if not chunk:
                                 raise ConnectionError('Minecraft disconnected')
                             buf += chunk
-                            if len(buf) > 262144:
+                            if len(buf) > 12*1024*1024:
                                 raise ValueError('oversized telemetry buffer')
-                            while b'\n' in buf:
-                                line, buf = buf.split(b'\n', 1)
+                            while True:
+                                end = buf.find(b'\n', search_from)
+                                if end < 0:
+                                    search_from = len(buf)
+                                    break
+                                line = buf[:end]
+                                del buf[:end+1]
+                                search_from = 0
                                 d = telemetry(line)
                                 last_rx = time.monotonic()
                                 self.last_rx = last_rx
