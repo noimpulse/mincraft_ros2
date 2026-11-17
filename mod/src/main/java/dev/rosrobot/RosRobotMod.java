@@ -19,19 +19,24 @@ import static net.minecraft.server.command.CommandManager.literal;
 public final class RosRobotMod implements ModInitializer {
     public static final net.minecraft.block.Block LIGHT = Registry.register(Registries.BLOCK,
         new Identifier("rosrobot","headlight_air"),new HeadlightBlock());
+    static final RampBlock RAMP=new RampBlock();
+    private static final Identifier RAMP_ID=new Identifier("rosrobot","ramp");
     public static final Logger LOG = LoggerFactory.getLogger("rosrobot");
     public static final Gson JSON = new GsonBuilder().serializeNulls().create();
     public static final EntityType<RobotEntity> ROBOT = Registry.register(Registries.ENTITY_TYPE,
         new Identifier("rosrobot", "robot"), FabricEntityTypeBuilder.<RobotEntity>create(SpawnGroup.MISC,
-            RobotEntity::new).dimensions(EntityDimensions.fixed(1.1f, 0.8f)).trackRangeBlocks(96)
+            RobotEntity::new).dimensions(EntityDimensions.fixed(1.32f, 0.91f)).trackRangeBlocks(96)
             .trackedUpdateRate(1).build());
     public static BridgeServer bridge;
     public static UUID active;
     public static long ticks;
 
     @Override public void onInitialize() {
+        Registry.register(Registries.BLOCK,RAMP_ID,RAMP);
+        Registry.register(Registries.ITEM,RAMP_ID,new net.minecraft.item.BlockItem(RAMP,new net.minecraft.item.Item.Settings()));
+        CameraLink.register();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            ticks = 0; active = null; bridge = new BridgeServer();
+            CameraLink.reset(); ticks = 0; active = null; bridge = new BridgeServer();
             try {
                 Path path = FabricLoader.getInstance().getConfigDir().resolve("rosrobot.json");
                 if (!Files.exists(path)) Files.writeString(path, "{\"bind\":\"0.0.0.0\",\"port\":8765}\n");
@@ -44,11 +49,14 @@ public final class RosRobotMod implements ModInitializer {
         ServerTickEvents.START_SERVER_TICK.register(server -> ticks++);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             RobotEntity robot = find(server);
-            if (bridge != null) bridge.telemetry = robot == null || ticks % 2 != 0 ? bridge.telemetry : JSON.toJson(robot.snapshot());
-            if (robot == null && bridge != null) bridge.telemetry = null;
+            if(bridge!=null) {
+                if(robot==null || !bridge.connected())bridge.telemetry=null;
+                else if(ticks%2==0)bridge.telemetry=JSON.toJson(robot.snapshot());
+            }
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> {
             dispatcher.register(literal("rosrobot").requires(s -> s.hasPermissionLevel(2))
+                .then(literal("maze").executes(ctx -> Course.build(ctx.getSource())))
                 .then(literal("spawn").executes(ctx -> {
                     var s = ctx.getSource();
                     var robot = new RobotEntity(ROBOT, s.getWorld());
