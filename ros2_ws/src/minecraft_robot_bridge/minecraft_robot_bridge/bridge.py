@@ -20,9 +20,12 @@ from .transport import Transport
 from .control import EncoderOdometry, wheel_speeds, tilt
 from .commands import Commands, decode_request
 
-def quaternion(q, yaw):
-    q.z = math.sin(yaw / 2)
-    q.w = math.cos(yaw / 2)
+def quaternion(q, yaw, pitch, roll):
+    cy, sy = math.cos(yaw/2), math.sin(yaw/2)
+    cp, sp = math.cos(pitch/2), math.sin(pitch/2)
+    cr, sr = math.cos(roll/2), math.sin(roll/2)
+    q.x, q.y = cy*cp*sr-sy*sp*cr, cy*sp*cr+sy*cp*sr
+    q.z, q.w = sy*cp*cr-cy*sp*sr, cy*cp*cr+sy*sp*sr
 
 class Bridge(Node):
 
@@ -141,7 +144,8 @@ class Bridge(Node):
         self.simtime = d['time']
         self.latest = d
         self.received = time.monotonic()
-        self.encoder.update(d['wheel_position'], dt)
+        roll, pitch = tilt(d['orientation'])
+        self.encoder.update(d['wheel_position'], dt, pitch)
         d['encoder_pose'] = list(self.encoder.pose)
         telemetry = String()
         telemetry.data = json.dumps(d, allow_nan=False)
@@ -164,7 +168,7 @@ class Bridge(Node):
         else:
             stamp = self.get_clock().now().to_msg()
         x, y, yaw = self.encoder.pose
-        z = 0.0
+        z = self.encoder.height
         linear, w = self.encoder.velocity
         odom = Odometry()
         odom.header.stamp = stamp
@@ -173,7 +177,7 @@ class Bridge(Node):
         odom.pose.pose.position.x = x
         odom.pose.pose.position.y = y
         odom.pose.pose.position.z = z
-        quaternion(odom.pose.pose.orientation, yaw)
+        quaternion(odom.pose.pose.orientation, yaw, pitch, roll)
         odom.twist.twist.linear.x = linear
         odom.twist.twist.angular.z = w
         self.poll_stage = 'odom_pub'
