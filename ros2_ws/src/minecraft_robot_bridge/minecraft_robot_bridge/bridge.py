@@ -10,6 +10,8 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import TransformStamped, Twist
+from sensor_msgs.msg import PointCloud2, Image, CameraInfo, CompressedImage
+from . import imaging
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock as ClockMessage
 from sensor_msgs.msg import LaserScan, Imu, JointState, Range
@@ -50,6 +52,8 @@ class Bridge(Node):
         self.subscriptions_kept.append(self.create_subscription(Float64MultiArray, 'wheel_commands', self.all_wheels, 10))
         self.subscriptions_kept.extend([self.create_subscription(String, 'command', self.command, 10), self.create_subscription(Bool, 'headlights/command', self.lights, 10)])
         self.subscriptions_kept.append(self.create_subscription(Twist, 'cmd_vel', self.velocity, 1))
+        self.cloud_pub = self.create_publisher(PointCloud2, 'points', qos_profile_sensor_data)
+        self.finish_pub = self.create_publisher(Bool, 'course/complete', 1)
         self.scan_pub = self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
         self.imu_pub = self.create_publisher(Imu, 'imu', qos_profile_sensor_data)
         self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
@@ -142,6 +146,8 @@ class Bridge(Node):
             self.identity = identity
         dt = d['time'] - self.simtime
         self.simtime = d['time']
+        codec = 'png' if 'png' in d else 'jpeg'
+        xyz, rgb, encoded = (d.pop(key, None) for key in ('xyz','rgb',codec))
         self.latest = d
         self.received = time.monotonic()
         roll, pitch = tilt(d['orientation'])
@@ -167,6 +173,9 @@ class Bridge(Node):
             self.clock_pub.publish(c)
         else:
             stamp = self.get_clock().now().to_msg()
+        if xyz is not None:
+            self.cloud_pub.publish(imaging.point_cloud(stamp, xyz))
+        self.finish_pub.publish(Bool(data=d.get('course_complete', False)))
         x, y, yaw = self.encoder.pose
         z = self.encoder.height
         linear, w = self.encoder.velocity
