@@ -1,3 +1,4 @@
+from array import array
 import math
 import json
 import time
@@ -36,9 +37,11 @@ class Bridge(Node):
         host = self.declare_parameter('host', 'auto').value
         port = self.declare_parameter('port', 8765).value
         timeout = self.declare_parameter('command_timeout', 0.5).value
+        self.declare_parameter('camera_lossless', False)
         self.publish_clock = self.declare_parameter('publish_clock', True).value
         self.transport = Transport(host, port, timeout)
         self.commands = Commands(self.transport)
+        self.last_camera = (0., "")
         self.latest = None
         self.received = 0.0
         self.identity = None
@@ -53,6 +56,10 @@ class Bridge(Node):
         self.subscriptions_kept.extend([self.create_subscription(String, 'command', self.command, 10), self.create_subscription(Bool, 'headlights/command', self.lights, 10)])
         self.subscriptions_kept.append(self.create_subscription(Twist, 'cmd_vel', self.velocity, 1))
         self.cloud_pub = self.create_publisher(PointCloud2, 'points', qos_profile_sensor_data)
+        self.image_pub = self.create_publisher(Image, 'camera/image_raw', qos_profile_sensor_data)
+        self.compressed_pub = self.create_publisher(CompressedImage, 'camera/image_raw/compressed', qos_profile_sensor_data)
+        self.source_pub = self.create_publisher(String, 'camera/source', 1)
+        self.info_pub = self.create_publisher(CameraInfo, 'camera/camera_info', qos_profile_sensor_data)
         self.finish_pub = self.create_publisher(Bool, 'course/complete', 1)
         self.scan_pub = self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
         self.imu_pub = self.create_publisher(Imu, 'imu', qos_profile_sensor_data)
@@ -136,6 +143,8 @@ class Bridge(Node):
             self.status_pub.publish(msg)
             self.last_status_publish = time.monotonic()
         self.poll_stage = 'read TCP frame'
+        self.transport.lossless = self.get_parameter('camera_lossless').value
+        self.transport.camera = any(p.get_subscription_count() for p in (self.image_pub,self.info_pub,self.compressed_pub,self.source_pub))
         d = self.transport.pop()
         if d is None:
             self.poll_stage = 'waiting TCP frame'
@@ -144,10 +153,15 @@ class Bridge(Node):
         if identity != self.identity or d['time'] < self.simtime:
             self.encoder = EncoderOdometry()
             self.identity = identity
+            self.last_camera = (0., "")
         dt = d['time'] - self.simtime
         self.simtime = d['time']
         codec = 'png' if 'png' in d else 'jpeg'
         xyz, rgb, encoded = (d.pop(key, None) for key in ('xyz','rgb',codec))
+        if encoded is not None or rgb is not None:
+            self.last_camera = (time.monotonic(), 'minecraft' if encoded is not None else 'server_fallback')
+        if time.monotonic()-self.last_camera[0] < 1.5:
+            d['camera_source'] = self.last_camera[1]
         self.latest = d
         self.received = time.monotonic()
         roll, pitch = tilt(d['orientation'])
@@ -175,6 +189,28 @@ class Bridge(Node):
             stamp = self.get_clock().now().to_msg()
         if xyz is not None:
             self.cloud_pub.publish(imaging.point_cloud(stamp, xyz))
+        if encoded is not None or rgb is not None:
+            try:
+                if encoded is not None:
+                    capture = stamp
+                    if self.publish_clock:
+                        ns = d['image_tick'] * 50_000_000
+                        capture = Time(sec=ns//1_000_000_000, nanosec=ns%1_000_000_000)
+                    image, info = imaging.camera(capture, *imaging.unpack_image(encoded, d['vfov'], codec))
+                    compressed = CompressedImage()
+                    compressed.header = image.header
+                    compressed.format = f'rgb8; {codec} compressed bgr8'
+                    compressed.data = array('B', encoded)
+                    self.compressed_pub.publish(compressed)
+                    source = 'minecraft'
+                else:
+                    image, info = imaging.camera(stamp, rgb)
+                    source = 'server_fallback'
+                self.source_pub.publish(String(data=source))
+                self.info_pub.publish(info)
+                self.image_pub.publish(image)
+            except (ImportError, OSError, ValueError) as ex:
+                self.get_logger().warning('Camera: '+str(ex), throttle_duration_sec=5.)
         self.finish_pub.publish(Bool(data=d.get('course_complete', False)))
         x, y, yaw = self.encoder.pose
         z = self.encoder.height
