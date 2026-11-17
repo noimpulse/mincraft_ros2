@@ -19,6 +19,14 @@ public final class RobotEntity extends Entity {
     private final DriveDynamics drive = new DriveDynamics();
     private final double[] position = drive.position;
     private double vx, vy, vz, omega, ax, ay, az, vertical;
+    Course course;
+    private double pitch,roll,offset,pitchRate,rollRate;
+    private static final TrackedData<Float> TILT=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
+    private static final TrackedData<Float> BANK=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
+    private static final TrackedData<Float> LIFT=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
+    float tilt(){return dataTracker.get(TILT);}
+    float bank(){return dataTracker.get(BANK);}
+    float lift(){return dataTracker.get(LIFT);}
     private boolean bumper;
     private long bumperUntil;
     private final long[] encoderTicks=new long[4];
@@ -26,20 +34,22 @@ public final class RobotEntity extends Entity {
     public static final int ENCODER_CPR=Drive.ENCODER_CPR;
 
     public RobotEntity(EntityType<? extends RobotEntity> type, World world) { super(type, world); }
-    @Override protected void initDataTracker() { for (var p : PHASE) dataTracker.startTracking(p, 0f); dataTracker.startTracking(LIGHTS,false); }
+    @Override protected void initDataTracker() { for (var p : PHASE) dataTracker.startTracking(p, 0f); dataTracker.startTracking(LIGHTS,false);
+        dataTracker.startTracking(TILT,0f);dataTracker.startTracking(BANK,0f);dataTracker.startTracking(LIFT,0f); }
     public boolean headlights() { return dataTracker.get(LIGHTS); }
-    @Override protected float getEyeHeight(EntityPose pose, EntityDimensions dimensions) { return .74f; }
+    @Override protected float getEyeHeight(EntityPose pose, EntityDimensions dimensions) { return .78f; }
     @Override public float getStepHeight() { return .12f; }
     public float phase(int wheel) { return dataTracker.get(PHASE.get(wheel)); }
     public double heading() { return Math.toRadians(-getYaw() - 90); }
     @Override public boolean isCollidable() { return true; }
     @Override protected void readCustomDataFromNbt(NbtCompound nbt) {
         for (int i=0; i<4; i++) position[i] = nbt.getDouble("wheel" + i);
-        drive.reset(); vertical = 0;
+        course=Course.load(nbt); drive.reset(); vertical = 0;
         for(int i=0;i<4;i++) encoderTicks[i]=Math.round(position[i]*ENCODER_CPR/(2*Math.PI));
     }
     @Override protected void writeCustomDataToNbt(NbtCompound nbt) {
         for (int i=0; i<4; i++) nbt.putDouble("wheel" + i, position[i]);
+        if(course!=null)course.save(nbt);
     }
     @Override public void tick() {
         super.tick();
@@ -51,11 +61,15 @@ public final class RobotEntity extends Entity {
         boolean[] contacts=new boolean[4];
         Surface[] surfaces=new Surface[4];
         double[] heights={Double.NaN,Double.NaN,Double.NaN,Double.NaN};
+        boolean ramp=false;
+        for(BlockPos b:BlockPos.iterate(getBlockPos().add(-1,-1,-1),getBlockPos().add(1,0,1)))
+            if(getWorld().getBlockState(b).isOf(RosRobotMod.RAMP)){ramp=true;break;}
+        double sum=0;int supported=0;
         for(int i=0;i<4;i++) {
-            double x=i<2?.36:-.36, left=i%2==0?.42:-.42;
+            double x=(i<2?1:-1)*DriveDynamics.WHEELBASE/2, left=(i%2==0?1:-1)*Drive.TRACK/2;
             Vec3d p=getPos().add(Math.cos(heading())*x-Math.sin(heading())*left,.12,
                 -Math.sin(heading())*x-Math.cos(heading())*left);
-            var h=getWorld().raycast(new RaycastContext(p,p.add(0,-.35,0),RaycastContext.ShapeType.COLLIDER,RaycastContext.FluidHandling.NONE,this));
+            var h=getWorld().raycast(new RaycastContext(p,p.add(0,ramp?-.58:-.35,0),RaycastContext.ShapeType.COLLIDER,RaycastContext.FluidHandling.NONE,this));
             contacts[i]=h.getType()!=HitResult.Type.MISS;
             surfaces[i]=Surface.FIRM;
             if(contacts[i]) {
@@ -64,11 +78,15 @@ public final class RobotEntity extends Entity {
                 boolean wet=!block.getFluidState().isEmpty()
                     || (getWorld().isRaining() && getWorld().isSkyVisible(h.getBlockPos().up()));
                 if(wet) surfaces[i]=surfaces[i].wet();
-                heights[i]=h.getPos().y;
+                heights[i]=h.getPos().y;sum+=heights[i];supported++;
             }
         }
-        double pitch=terrainSlope(heights[0],heights[1],heights[2],heights[3],DriveDynamics.WHEELBASE);
-        double roll=terrainSlope(heights[0],heights[2],heights[1],heights[3],Drive.TRACK);
+        double oldPitch=pitch,oldRoll=roll;
+        pitch=terrainSlope(heights[0],heights[1],heights[2],heights[3],DriveDynamics.WHEELBASE);
+        roll=terrainSlope(heights[0],heights[2],heights[1],heights[3],Drive.TRACK);
+        offset=ramp && supported>0?Math.max(-.32,Math.min(0,sum/supported-getY())):0;
+        pitchRate=(pitch-oldPitch)/Drive.DT;rollRate=(roll-oldRoll)/Drive.DT;
+        dataTracker.set(TILT,(float)pitch);dataTracker.set(BANK,(float)roll);dataTracker.set(LIFT,(float)offset);
         drive.step(valid?c.wheels():new double[4],contacts,surfaces,pitch,roll);
         for(int i=0;i<4;i++) {
             long count=Math.round(position[i]*ENCODER_CPR/(2*Math.PI));
@@ -79,10 +97,10 @@ public final class RobotEntity extends Entity {
         boolean ground = isOnGround();
         double turn = drive.angular;
         double theta = heading() + turn * Drive.DT / 2;
-        double forward = drive.forward;
+        double forward = drive.forward*Math.cos(pitch);
         double oldX = getX(), oldY = getY(), oldZ = getZ();
         // Vertical is m/s; drag and gravity are integrated in seconds, not blocks/tick.
-        vertical=ground?-.1:vertical+(-9.81-.147*vertical*Math.abs(vertical)/DriveDynamics.MASS)*Drive.DT;
+        vertical=ground?(ramp?-1.5:-.1):vertical+(-9.81-.147*vertical*Math.abs(vertical)/DriveDynamics.MASS)*Drive.DT;
         move(MovementType.SELF,new Vec3d((Math.cos(theta)*forward-Math.sin(theta)*drive.lateral)*Drive.DT,
             vertical*Drive.DT,(-Math.sin(theta)*forward-Math.cos(theta)*drive.lateral)*Drive.DT));
         if (isOnGround() || verticalCollision) vertical = 0;
@@ -97,6 +115,7 @@ public final class RobotEntity extends Entity {
             bumperUntil=RosRobotMod.ticks+5;
             drive.collide(nx*cs+ny*sn,-nx*sn+ny*cs);
         }
+        if(course!=null)course.update(this);
         bumper=RosRobotMod.ticks<bumperUntil;
         if(headlights() && RosRobotMod.ticks%2==0 && getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
             for(BlockPos p:lightPositions()) {
@@ -133,46 +152,40 @@ public final class RobotEntity extends Entity {
         for(double d=1;d<limit;d+=1.5) out.add(BlockPos.ofFloored(getX()+Math.cos(heading())*d,getY()+.6,getZ()-Math.sin(heading())*d));
         return out;
     }
-    /** One downward sensor: numerical darkness only, no material identity or line classifier. */
-    private Integer lineDarkness() {
-        double h=heading();
-        Vec3d start=getPos().add(Math.cos(h)*.30,.15,-Math.sin(h)*.30);
-        var hit=getWorld().raycast(new RaycastContext(start,start.add(0,-.8,0),
-            RaycastContext.ShapeType.COLLIDER,RaycastContext.FluidHandling.NONE,this));
-        if(hit.getType()==HitResult.Type.MISS) return null;
-        var state=getWorld().getBlockState(hit.getBlockPos());
-        return Reflectance.darkness(state.getMapColor(getWorld(),hit.getBlockPos()).color);
-    }
     public JsonObject snapshot() {
         JsonObject j=new JsonObject();
         j.addProperty("v",1); j.addProperty("type","telemetry"); j.addProperty("robot",getUuidAsString());
         j.addProperty("tick",RosRobotMod.ticks); j.addProperty("time",RosRobotMod.ticks*Drive.DT);
         j.addProperty("dimension",getWorld().getRegistryKey().getValue().toString());
-        j.add("accel",RosRobotMod.JSON.toJsonTree(new double[]{ax,ay,az}));
+        double cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll);
+        double normal=-sp*ax+cp*az;
+        j.add("accel",RosRobotMod.JSON.toJsonTree(new double[]{cp*ax+sp*az,cr*ay+sr*normal,-sr*ay+cr*normal}));
+        j.addProperty("course_complete",course!=null && course.finished());
         double[] encoded=new double[4];
         for(int i=0;i<4;i++) encoded[i]=encoderTicks[i]*(2*Math.PI/ENCODER_CPR);
         j.add("wheel_position",RosRobotMod.JSON.toJsonTree(encoded));
         j.add("wheel_velocity",RosRobotMod.JSON.toJsonTree(encoderVelocity));
         j.add("encoder_ticks",RosRobotMod.JSON.toJsonTree(encoderTicks));
         j.addProperty("encoder_cpr",ENCODER_CPR);
-        j.add("orientation",RosRobotMod.JSON.toJsonTree(new double[]{0,0,Math.sin(heading()/2),Math.cos(heading()/2)}));
-        j.add("angular_velocity",RosRobotMod.JSON.toJsonTree(new double[]{0,0,omega}));
-        List<Box> targets=getWorld().getOtherEntities(this,getBoundingBox().expand(16),
-            e->(e instanceof LivingEntity || e instanceof RobotEntity) && e.isAlive() && !e.isSpectator())
+        // ROS positive pitch points down. Compose yaw, negative terrain pitch, then roll.
+        double a=Math.cos(heading()/2),b=Math.sin(heading()/2),c=Math.cos(pitch/2),d=-Math.sin(pitch/2);
+        double e=Math.cos(roll/2),f=Math.sin(roll/2);
+        j.add("orientation",RosRobotMod.JSON.toJsonTree(new double[]{a*c*f-b*d*e,a*d*e+b*c*f,b*c*e-a*d*f,a*c*e+b*d*f}));
+        j.add("angular_velocity",RosRobotMod.JSON.toJsonTree(new double[]{rollRate+omega*sp,-pitchRate*cr+omega*sr*cp,pitchRate*sr+omega*cr*cp}));
+        List<Box> targets=getWorld().getOtherEntities(this,getBoundingBox().expand(21),
+            target->(target instanceof LivingEntity || target instanceof RobotEntity) && target.isAlive() && !target.isSpectator())
             .stream().map(Entity::getBoundingBox).toList();
-        JsonArray scan=new JsonArray();
-        for (int i=0;i<360;i++) {
-            Double r=ray(heading()-Math.PI+i*2*Math.PI/360,16,targets);
-            if(r==null) scan.add(JsonNull.INSTANCE); else scan.add(r);
-        }
-        j.add("scan",scan); Double front=ray(heading(),4,targets);
+        Perception sensors=new Perception(this,targets,pitch,roll,offset);
+        sensors.lidar(j);
+        Double front=sensors.front();
         j.add("front_range",front==null ? JsonNull.INSTANCE : new JsonPrimitive(front));
         j.addProperty("bumper",bumper);
         j.addProperty("headlights",headlights());
         j.addProperty("mod_version","2.0.0");
-        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics");
-        Integer darkness=lineDarkness();
+        j.addProperty("protocol_features","lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics,xyz,rgb,course");
+        Integer darkness=sensors.darkness();
         j.add("line_darkness",darkness==null?JsonNull.INSTANCE:new JsonPrimitive(darkness));
+        if(RosRobotMod.bridge.cameraRequested())CameraLink.expose(this,j,sensors);
         return j;
     }
 }
