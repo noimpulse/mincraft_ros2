@@ -4,7 +4,7 @@
     <visual>
       <origin xyz="0 0 0.4" />
       <geometry>
-        <box size="1.0 0.7 0.28" />
+        <box size="1.21 0.69 0.28" />
       </geometry>
       <material name="body">
         <color rgba="0.12 0.38 0.43 1" />
@@ -29,18 +29,18 @@
       </material>
     </visual>
     <visual name="front_bumper">
-      <origin xyz="0.52 0 0.28" />
+      <origin xyz="0.61 0 0.28" />
       <geometry>
-        <box size="0.09 0.8 0.1" />
+        <box size="0.09 0.96 0.1" />
       </geometry>
       <material name="front_bumper">
         <color rgba="0.07 0.1 0.14 1" />
       </material>
     </visual>
     <visual name="rear_bumper">
-      <origin xyz="-0.52 0 0.28" />
+      <origin xyz="-0.61 0 0.28" />
       <geometry>
-        <box size="0.09 0.8 0.1" />
+        <box size="0.09 0.96 0.1" />
       </geometry>
       <material name="rear_bumper">
         <color rgba="0.07 0.1 0.14 1" />
@@ -147,7 +147,7 @@
   <joint name="laser_link_joint" type="fixed">
     <parent link="base_link" />
     <child link="laser_link" />
-    <origin xyz="0 0 0.65" />
+    <origin xyz="-0.14 0 0.84" />
   </joint>
   <link name="imu_link" />
   <joint name="imu_link_joint" type="fixed">
@@ -159,8 +159,14 @@
   <joint name="front_range_link_joint" type="fixed">
     <parent link="base_link" />
     <child link="front_range_link" />
-    <origin xyz="0 0 0.65" />
+    <origin xyz="0.66 0 0.40" />
   </joint>
   <link name="line_sensor_link"><visual><geometry><box size="0.1 0.08 0.06"/></geometry><material name="line_sensor"><color rgba="0.8 0.15 0.3 1"/></material></visual></link>
   <joint name="line_sensor_joint" type="fixed"><parent link="base_link"/><child link="line_sensor_link"/><origin xyz="0.30 0 0.15"/></joint>
+  <link name="camera_link">
+    <visual><origin xyz="-0.07 0 -0.04"/><geometry><box size="0.13 0.19 0.16"/></geometry></visual>
+  </link>
+  <joint name="camera_mount" type="fixed"><parent link="base_link"/><child link="camera_link"/><origin xyz="0.47 0 0.64"/></joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optics" type="fixed"><parent link="camera_link"/><child link="camera_optical_frame"/><origin rpy="-1.570796327 0 -1.570796327"/></joint>
 </robot>
