@@ -24,3 +24,17 @@ class EducationTests(unittest.TestCase):
         o.update([math.sqrt(17)/.2]*4,5.,p)
         self.assertAlmostEqual(o.pose[0],4.)
         self.assertAlmostEqual(o.height,1.)
+
+    def test_wire_limits(self):
+        for field,size in [('xyz',13),('xyz',3241*12),('rgb',100),('jpeg',0)]:
+            with self.assertRaises(ValueError):
+                decode(field,base64.b64encode(bytes(size)).decode())
+        self.assertEqual(decode('xyz',''),b'')
+        with self.assertRaises(OSError):
+            unpack_image(b'not an image',70.)
+
+    def test_projection(self):
+        k,p=calibration(1920,1080,800.)
+        self.assertEqual(k[2],959.5)
+        self.assertEqual(k[5],539.5)
+        self.assertEqual(p[6],k[5])
