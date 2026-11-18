@@ -34,46 +34,39 @@ Visualization Manager:
       Visual Enabled: true
       Collision Enabled: false
       TF Prefix: ""
-    - Class: rviz_default_plugins/LaserScan
-      Name: Walls - current scan
+    - Class: rviz_default_plugins/PointCloud2
+      Name: 3D lidar
       Enabled: true
       Value: true
       Topic:
-        Value: /minecraft_robot/scan
+        Value: /minecraft_robot/points
         Reliability Policy: Best Effort
         Durability Policy: Volatile
         History Policy: Keep Last
-        Depth: 5
-        Filter size: 10
-      Alpha: 1
-      Color Transformer: FlatColor
-      Color: 255; 150; 45
-      Position Transformer: XYZ
-      Style: Points
-      Size (Pixels): 5
-      Size (m): 0.04
-      Decay Time: 0
-      Use Fixed Frame: true
-    - Class: rviz_default_plugins/LaserScan
-      Name: Walls - last 15 seconds
-      Enabled: true
-      Value: true
-      Topic:
-        Value: /minecraft_robot/scan
-        Reliability Policy: Best Effort
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Depth: 5
-        Filter size: 10
-      Alpha: 0.3
-      Color Transformer: FlatColor
-      Color: 110; 185; 220
+        Depth: 2
+      Color Transformer: AxisColor
+      Axis: Z
       Position Transformer: XYZ
       Style: Points
       Size (Pixels): 3
-      Size (m): 0.03
-      Decay Time: 15
-      Use Fixed Frame: true
+      Decay Time: 0
+    - Class: rviz_default_plugins/Image
+      Name: Front camera
+      Enabled: true
+      Value: true
+      Topic:
+        Value: /minecraft_robot/camera/image_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/LaserScan
+      Name: Horizontal slice
+      Enabled: false
+      Value: false
+      Topic:
+        Value: /minecraft_robot/scan
+        Reliability Policy: Best Effort
     - Class: rviz_default_plugins/TF
       Name: Coordinate axes - optional
       Enabled: false
