@@ -80,6 +80,16 @@ public final class PhysicsChecks {
         check(wall.forward==0 && wall.position[0]>1,"Wall collision must stop chassis, not erase encoder rotation");
         check(Surface.FIRM.wet().friction()<Surface.FIRM.friction(),"Rain reduces adhesion");
 
+        DriveDynamics uphill=new DriveDynamics(), coast=new DriveDynamics();
+        double grade=Math.atan(.25), climb=0;
+        for(int i=0;i<100;i++){
+            uphill.step(DRIVE,CONTACT,all(Surface.FIRM),grade,0);
+            coast.step(new double[4],CONTACT,all(Surface.FIRM),grade,0);
+            climb+=uphill.forward*Drive.DT*Math.sin(grade);
+        }
+        check(climb>1,"Motors must be able to climb the training ramp");
+        check(coast.forward<0,"Shorted motors alone cannot park on the ramp");
+
         DriveDynamics stress=new DriveDynamics();
         for(int i=0;i<4000;i++) {
             double value=(i/70)%2==0?20:-20;
