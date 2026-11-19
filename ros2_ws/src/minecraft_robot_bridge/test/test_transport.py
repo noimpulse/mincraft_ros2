@@ -68,6 +68,35 @@ class TransportTests(unittest.TestCase):
                 self.assertEqual(t.targets.sample(time.monotonic()),[0]*4)
             finally: t.close()
 
+    def test_large_split_camera_frame_followed_by_plain_telemetry(self):
+        import base64
+        with socket.socket() as server:
+            server.bind(('127.0.0.1',0))
+            server.listen()
+            server.settimeout(3)
+            t=Transport('127.0.0.1',server.getsockname()[1])
+            t.camera=t.lossless=True
+            t.start()
+            try:
+                with server.accept()[0] as peer:
+                    peer.settimeout(3)
+                    payload=bytes(range(256))*8192
+                    d=frame()
+                    d.update(png=base64.b64encode(payload).decode(),vfov=70.,image_tick=18)
+                    wire=json.dumps(d).encode()+b'\n'
+                    for start in range(0,len(wire),32000):
+                        peer.sendall(wire[start:start+32000])
+                    with peer.makefile('rb') as stream:
+                        cmd=json.loads(stream.readline())
+                    self.assertTrue(cmd['camera'] and cmd['lossless'])
+                    self.assertEqual(t.pop()['png'],payload)
+                    peer.sendall(json.dumps(frame()).encode()+b'\n')
+                    end=time.monotonic()+2
+                    while t.rx_frames<2 and time.monotonic()<end:time.sleep(.005)
+                    self.assertNotIn('png',t.pop())
+            finally:
+                t.close()
+
     def test_close_wakes_connected_network_thread(self):
         with socket.socket() as server:
             server.bind(('127.0.0.1',0));server.listen();server.settimeout(3)
