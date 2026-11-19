@@ -2,6 +2,7 @@
 import json
 import math
 import uuid
+from .imaging import decode
 WHEELS = ('front_left', 'front_right', 'rear_left', 'rear_right')
 
 class WheelTargets:
@@ -33,11 +34,11 @@ class WheelTargets:
         self.values[:] = [0.0] * 4
         self.updated[:] = [-math.inf] * 4
 
-def command(robot, values, headlights=False):
+def command(robot, values, headlights=False, camera=False, lossless=False):
     uuid.UUID(robot)
     if len(values) != 4 or not all((math.isfinite(v) for v in values)):
         raise ValueError('invalid wheels')
-    return (json.dumps(dict(v=1, type='wheels', robot=robot, velocity=values, headlights=bool(headlights)), allow_nan=False) + '\n').encode('ascii')
+    return (json.dumps(dict(v=1, type='wheels', robot=robot, velocity=values, headlights=bool(headlights), camera=bool(camera), lossless=bool(lossless)), allow_nan=False) + '\n').encode('ascii')
 
 def telemetry(line):
     d = json.loads(line, parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)))
@@ -49,7 +50,7 @@ def telemetry(line):
     required = ('orientation', 'angular_velocity', 'accel', 'wheel_position', 'wheel_velocity', 'encoder_ticks', 'encoder_cpr')
     missing = [key for key in required if key not in d]
     if missing:
-        raise ValueError('Update Minecraft mod to 2.0.0; missing sensor fields: ' + ', '.join(missing))
+        raise ValueError('Update Minecraft mod to 2.1.0; missing sensor fields: ' + ', '.join(missing))
     for key, size in [('orientation', 4), ('angular_velocity', 3), ('accel', 3), ('wheel_position', 4), ('wheel_velocity', 4)]:
         if len(d[key]) != size or not all((isinstance(x, (float, int)) and math.isfinite(x) for x in d[key])):
             raise ValueError(key)
@@ -70,4 +71,16 @@ def telemetry(line):
     if darkness is not None and (type(darkness) is not int or not 0 <= darkness <= 4095):
         raise ValueError('line darkness')
     allowed = {'v', 'type', 'robot', 'tick', 'time', 'dimension', 'accel', 'orientation', 'angular_velocity', 'wheel_position', 'wheel_velocity', 'encoder_ticks', 'encoder_cpr', 'scan', 'front_range', 'bumper', 'headlights', 'mod_version', 'protocol_features', 'line_darkness'}
-    return {key: value for key, value in d.items() if key in allowed}
+    if type(d.get('course_complete',False)) is not bool:
+        raise ValueError('course_complete')
+    result = {key: value for key, value in d.items() if key in allowed or key == 'course_complete'}
+    if 'jpeg' in d or 'png' in d:
+        if type(d.get('image_tick')) is not int or not 0 <= d['image_tick'] <= d['tick']:
+            raise ValueError('image_tick')
+        if not isinstance(d.get('vfov'), (int,float)) or not 1 < d['vfov'] < 179:
+            raise ValueError('vfov')
+        result.update(image_tick=d['image_tick'], vfov=d['vfov'])
+    for field in ('xyz','rgb','jpeg','png'):
+        if field in d:
+            result[field] = decode(field,d[field])
+    return result
