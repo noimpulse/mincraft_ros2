@@ -45,6 +45,9 @@ class WorkspaceScriptTests(unittest.TestCase):
         if not source.exists():source=ROOT/'payload/ros2_ws/src/minecraft_robot_bridge/package.xml'
         package=self.app/'payload/ros2_ws/src/minecraft_robot_bridge'
         package.mkdir(parents=True);shutil.copy2(source,package/'package.xml')
+        lab=package.parent/'robot_lab'
+        lab.mkdir()
+        (lab/'student.py').write_text('original')
         setup=self.root/'ros_setup.bash'
         setup.write_text('export ROS_DISTRO=jazzy\nexport STUDIO_SETUP="${AMENT_TRACE_SETUP_FILES}"\n',encoding='utf-8')
         script=(ROOT/'scripts/setup_workspace.sh').read_text(encoding='utf-8')
@@ -68,9 +71,16 @@ class WorkspaceScriptTests(unittest.TestCase):
         result=self.run_script()
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('Workspace ready.',result.stdout)
-        self.assertEqual((self.ws/'.studio-version').read_text().strip(),'2.0.0-net2')
+        self.assertEqual((self.ws/'.studio-version').read_text().strip(),'2.1.0')
         events=self.events()
         self.assertEqual([event[:2] for event in events],[['rosdep','check'],['colcon','build']])
+
+    def test_repair_preserves_student_package(self):
+        self.assertEqual(self.run_script().returncode,0)
+        mine=self.ws/'src/robot_lab/student.py'
+        mine.write_text('my work')
+        self.assertEqual(self.run_script().returncode,0)
+        self.assertEqual(mine.read_text(),'my work')
 
     def test_cache_update_then_build(self):
         result=self.run_script(STUDIO_UPDATE_REQUIRED='1')
