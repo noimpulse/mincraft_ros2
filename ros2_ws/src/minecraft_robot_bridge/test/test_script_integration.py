@@ -22,6 +22,7 @@ from test_protocol import frame
 
 
 class Message:
+    FLOAT32=7
     INFRARED=1
     def __init__(self,**kw):self.__dict__.update(kw)
     def __getattr__(self,name):
@@ -35,7 +36,7 @@ class Bus:
         self.now=0.;self.subs=collections.defaultdict(list);self.queue=[];self.timers=[]
         self.transport=None;self.bridge=None;self.drop_first_command=True
         self.d=frame();self.d.update(protocol_features='lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics',
-            mod_version='2.0.0',line_darkness=2000)
+            mod_version='2.1.0',line_darkness=2000)
         self.sent=[];self.bumper=False;self.angles=[0.]*4
 
     def step(self):
@@ -75,6 +76,7 @@ class Bus:
             def create_subscription(self,kind,name,callback,qos):
                 bus.subs[self.topic(name)].append(callback);return callback
             def create_timer(self,interval,callback,**kw):bus.timers.append(callback);return callback
+            def get_parameter(self,name):return types.SimpleNamespace(value=False)
             def declare_parameter(self,name,default):return types.SimpleNamespace(value=default)
             def get_logger(self):return types.SimpleNamespace(info=lambda _:None,warning=lambda _:None)
             def destroy_node(self):pass
@@ -104,7 +106,7 @@ class Bus:
             'std_msgs':['Float64','Float64MultiArray','Bool','String','Int64MultiArray','Int32'],
             'builtin_interfaces':['Time'],'geometry_msgs':['TransformStamped','Twist'],
             'nav_msgs':['Odometry'],'rosgraph_msgs':['Clock'],
-            'sensor_msgs':['LaserScan','Imu','JointState','Range']}.items():
+            'sensor_msgs':['PointCloud2','PointField','Image','CameraInfo','CompressedImage','LaserScan','Imu','JointState','Range']}.items():
             modules[package]=module(package)
             modules[package+'.msg']=module(package+'.msg',**{name:Message for name in names})
         return modules,Transport
@@ -144,6 +146,55 @@ class ScriptIntegrationTests(unittest.TestCase):
         for n,p in zip(state['wheel_position'],state['encoder_ticks']):
             self.assertAlmostEqual(n,p*2*math.pi/1024)
 
+    def test_native_twist_and_watchdog(self):
+        cb, = self.bus.subs['/minecraft_robot/cmd_vel']
+        cb(Message(linear=Message(x=.4), angular=Message(z=0.)))
+        self.assertEqual(self.bus.transport.targets.sample(self.bus.now), [2.]*4)
+        self.assertEqual(self.bus.transport.targets.sample(self.bus.now+.6), [0.]*4)
+
+    def test_cloud_image_and_finish_are_typed_and_separate(self):
+        import base64,struct
+        pack=lambda data:base64.b64encode(data).decode()
+        self.bus.d.update(xyz=pack(struct.pack('<fff',1.,2.,3.)),rgb=pack(bytes(128*72*3)),course_complete=True)
+        self.bus.step()
+        out=dict(self.bus.sent)
+        cloud=out['/minecraft_robot/points']
+        self.assertEqual((cloud.width,cloud.point_step,cloud.header.frame_id),(1,12,'laser_link'))
+        self.assertEqual(struct.unpack('<fff',cloud.data),(1.,2.,3.))
+        image=out['/minecraft_robot/camera/image_raw']
+        info=out['/minecraft_robot/camera/camera_info']
+        self.assertEqual((image.width,image.height,image.step),(128,72,384))
+        self.assertEqual(info.header.frame_id,'camera_optical_frame')
+        self.assertTrue(out['/minecraft_robot/course/complete'].data)
+        self.assertNotIn('xyz',json.loads(out['/minecraft_robot/telemetry'].data))
+
+    def test_minecraft_jpeg_preserves_original_and_capture_time(self):
+        import base64, io
+        from PIL import Image
+        buf=io.BytesIO()
+        Image.new('RGB',(1920,1080),(220,45,20)).save(buf,'JPEG',quality=96)
+        self.bus.d.update(jpeg=base64.b64encode(buf.getvalue()).decode(),vfov=70.,image_tick=18)
+        self.bus.step()
+        out=dict(self.bus.sent)
+        raw=out['/minecraft_robot/camera/image_raw']
+        self.assertEqual((raw.width,raw.height,len(raw.data)),(1920,1080,1920*1080*3))
+        self.assertGreater(raw.data[0],raw.data[2])
+        self.assertEqual(raw.header.stamp.nanosec,900000000)
+        self.assertEqual(bytes(out['/minecraft_robot/camera/image_raw/compressed'].data),buf.getvalue())
+        self.assertEqual(out['/minecraft_robot/camera/source'].data,'minecraft')
+
+    def test_lossless_camera_preserves_pixels(self):
+        import base64, io
+        from PIL import Image
+        buf=io.BytesIO()
+        pixels=bytes(range(24))
+        Image.frombytes('RGB',(4,2),pixels).save(buf,'PNG')
+        self.bus.d.update(png=base64.b64encode(buf.getvalue()).decode(),vfov=70.,image_tick=18)
+        self.bus.step()
+        out=dict(self.bus.sent)
+        self.assertEqual(bytes(out['/minecraft_robot/camera/image_raw'].data),pixels)
+        self.assertIn('png',out['/minecraft_robot/camera/image_raw/compressed'].format)
+
     def test_only_one_motor_changes(self):
         self.robot.set_wheel(2,3.)
         for _ in range(5):self.robot.step(.05)
@@ -153,7 +204,7 @@ class ScriptIntegrationTests(unittest.TestCase):
     def test_no_high_level_commands_or_truth_topics(self):
         for name in ('move','turn','drive','power','run','wheels','wheel'):
             self.assertFalse(hasattr(self.robot,name),name)
-        for name in ('drive_distance','turn_angle','cmd_vel','wheel_pwm','odometry_source','drive_mode'):
+        for name in ('drive_distance','turn_angle','wheel_pwm','odometry_source','drive_mode'):
             self.assertFalse(self.bus.subs['/minecraft_robot/'+name],name)
         self.assertNotIn('pose',self.robot.sensors());self.assertNotIn('surface',self.robot.sensors())
 
