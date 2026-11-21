@@ -38,6 +38,6 @@ with tempfile.TemporaryDirectory(prefix='robot-ros-') as folder:
     subprocess.run(['dpkg','-i',path],check=True)
 PY
 apt-get update
-apt-get install -y ros-jazzy-desktop ros-dev-tools ros-jazzy-robot-state-publisher
+apt-get install -y python3-pil ros-jazzy-desktop ros-dev-tools ros-jazzy-robot-state-publisher
 if [[ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]]; then rosdep init; fi
 echo 'ROS system dependencies installed.'
