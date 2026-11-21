@@ -25,7 +25,7 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title('Minecraft Robot Studio · 2.0.0 net2')
+        self.title('Minecraft Robot Studio · 2.1.0')
         self.geometry('1320x900')
         self.minsize(1000, 720)
         self.configure(bg='#111925')
@@ -45,7 +45,7 @@ class App(tk.Tk):
         style = ttk.Style(self)
         style.theme_use('clam')
         configure_style(style)
-        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.0', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
+        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.1', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
         ttk.Label(self, textvariable=self.banner, wraplength=1180).pack(anchor='w', padx=18, pady=4)
         self.main_panes = ttk.Panedwindow(self, orient='vertical')
         self.main_panes.pack(fill='both', expand=True, padx=12, pady=8)
@@ -114,7 +114,7 @@ class App(tk.Tk):
 
     def build_dashboard(self):
         bar = self.row(self.dashboard)
-        for text, fn in [('Запустить мост', self.start_bridge), ('Подключить панель', self.start_worker), ('RViz', self.rviz), ('Остановить всё', self.stop_all)]:
+        for text, fn in [('Запустить мост', self.start_bridge), ('Подключить панель', self.start_worker), ('RViz · 3D и камера', self.rviz), ('Остановить всё', self.stop_all)]:
             self.button(bar, text, fn)
         body = ttk.Panedwindow(self.dashboard, orient='horizontal')
         body.pack(fill='both', expand=True)
@@ -425,7 +425,7 @@ class App(tk.Tk):
         self.jobs.start('code', ros_command(argv, self.ws.get()), cwd=self.path.parent)
 
     def open_example(self, path):
-        target = PROGRAMS / 'examples' / '2.0.0' / path.name
+        target = PROGRAMS / 'examples' / '2.1.0' / path.name
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists():
             shutil.copy2(path, target)
@@ -456,8 +456,8 @@ class App(tk.Tk):
         if not self.persist():
             return
         stamp = Path(self.ws.get()) / '.studio-version'
-        if not stamp.exists() or stamp.read_text().strip() != '2.0.0-net2':
-            self.write_log('Обновление ROS-пакета до 2.0.0 перед запуском моста…')
+        if not stamp.exists() or stamp.read_text().strip() != '2.1.0':
+            self.write_log('Обновление ROS-пакета до 2.1.0 перед запуском моста…')
             self.launch_after_build = True
             self.workspace()
             return
@@ -663,6 +663,10 @@ class App(tk.Tk):
             self.imu_text.set('IMU: нет свежих данных')
             self.draw_scan([])
             return
+        if status.startswith('connected:'):
+            camera = {'minecraft':'рендер Minecraft', 'server_fallback':'резервный вид сервера'}.get(state.get('camera_source'), 'откройте RViz')
+            finish = ' · Лабиринт пройден!' if state.get('course_complete') else ''
+            self.banner.set('Робот подключён · Камера — '+camera+finish)
         counts = state.get('encoder_ticks', [])
         speeds = state.get('wheel_velocity', [])
         for index, (count, speed) in enumerate(zip(counts, speeds)):
@@ -695,7 +699,7 @@ class App(tk.Tk):
             y = cy - math.cos(a) * d * scale
             c.create_oval(x - 2, y - 2, x + 2, y + 2, fill='#ffa44b', outline='')
         c.create_polygon(cx, cy - 12, cx - 8, cy + 9, cx + 8, cy + 9, fill='#4de2ca')
-        c.create_text(12, 12, text='ЛИДАР 360° · вид сверху · вперёд ↑', anchor='nw', fill='#b7cdda')
+        c.create_text(12, 12, text='ЛИДАР · горизонтальный срез · 3D и камера в RViz · вперёд ↑', anchor='nw', fill='#b7cdda')
 
     def tick(self):
         try:
