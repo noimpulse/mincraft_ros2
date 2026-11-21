@@ -55,11 +55,13 @@ class App(tk.Tk):
         self.installation = self.tab('Установка и диагностика')
         self.examples = self.tab('Библиотека примеров')
         self.editor = self.tab('Редактор')
-        self.help = self.tab('API робота')
+        self.lab = self.tab('ROS 2')
+        self.help = self.tab('Справка')
         self.build_dashboard()
         self.build_installation()
         self.build_examples()
         self.build_editor()
+        self.build_lab()
         manual = ROOT / 'docs/help.md'
         if not manual.is_file():
             manual = ROOT.parent / 'docs/help.md'
@@ -320,6 +322,76 @@ class App(tk.Tk):
         argv = ['code', path] if shutil.which('code') else ['xdg-open', path]
         self.jobs.start('external', argv)
 
+    def build_lab(self):
+        ttk.Label(self.lab, text='Рабочая область colcon', font=('DejaVu Sans', 14, 'bold')).pack(anchor='w')
+        ttk.Label(self.lab, textvariable=self.ws).pack(anchor='w')
+        bar = self.row(self.lab)
+        self.button(bar, 'Открыть src', self.open_sources)
+        self.button(bar, 'Пример узла', lambda: self.open_file(self.workspace_path() / 'src/robot_lab/robot_lab/encoder_trial.py'))
+        self.button(bar, 'Создать Python-пакет', lambda: self.create_package('ament_python'))
+        self.button(bar, 'Создать C++ пакет', lambda: self.create_package('ament_cmake'))
+        self.button(bar, 'Собрать пакеты', self.build_packages)
+        bar = self.row(self.lab)
+        self.button(bar, 'Терминал ROS', lambda: self.launch_lab(['xterm','-e','bash','-i'], self.workspace_path()))
+        ttk.Label(self.lab, text='Каждая команда запускается отдельным процессом. Выберите строку в списке для остановки.').pack(anchor='w')
+        row = self.row(self.lab)
+        self.lab_cmd = ttk.Combobox(row, width=70, values=[
+            'ros2 launch robot_lab lab.launch.py',
+            'ros2 param set /minecraft_robot/bridge camera_lossless true',
+            'ros2 param set /minecraft_robot/bridge camera_lossless false',
+            'ros2 node list', 'ros2 topic list -t', 'ros2 node info /minecraft_robot/bridge',
+            'ros2 topic hz /minecraft_robot/points', 'ros2 topic hz /minecraft_robot/camera/image_raw',
+            'ros2 run rqt_graph rqt_graph',
+            'ros2 run robot_lab encoder_trial --ros-args -r __ns:=/minecraft_robot'])
+        self.lab_cmd.current(0)
+        self.lab_cmd.pack(side='left', fill='x', expand=True)
+        self.button(row, 'Запустить', self.run_lab)
+        self.button(row, 'Остановить выбранное', self.stop_lab)
+        self.lab_jobs = ttk.Treeview(self.lab, show='tree', height=7)
+        self.lab_jobs.pack(fill='both', expand=True)
+        self.lab_id = 0
+
+    def create_package(self, kind):
+        name = simpledialog.askstring('ROS 2', 'Имя пакета, например my_robot')
+        if not name:
+            return
+        if not name.isascii() or not name[0].islower() or not name.replace('_','').isalnum() or name != name.lower():
+            messagebox.showerror('ROS 2', 'Используйте строчные латинские буквы, цифры и подчёркивания. Начните с буквы.')
+            return
+        src = self.workspace_path() / 'src'
+        src.mkdir(parents=True, exist_ok=True)
+        if (src/name).exists():
+            messagebox.showerror('ROS 2', 'Такая папка уже есть')
+            return
+        deps = ['rclpy'] if kind == 'ament_python' else ['rclcpp']
+        self.launch_lab(['ros2','pkg','create','--build-type',kind,'--node-name','controller',name,
+                         '--dependencies',*deps,'sensor_msgs','std_msgs','geometry_msgs'], src)
+
+    def build_packages(self):
+        if self.jobs.running('workspace') or self.jobs.running('colcon'):
+            return
+        if self.dirty and not self.save_file():
+            return
+        self.launch_lab(['colcon','build','--symlink-install'], self.workspace_path(), 'colcon')
+
+    def run_lab(self):
+        try:
+            argv = shlex.split(self.lab_cmd.get())
+            if not argv or argv[0] != 'ros2':
+                raise ValueError('Введите команду ros2, например ros2 node list')
+            self.launch_lab(argv, self.workspace_path())
+        except ValueError as ex:
+            messagebox.showerror('ROS 2', str(ex))
+
+    def launch_lab(self, argv, cwd, name=None):
+        self.lab_id += 1
+        name = name or f'ros-{self.lab_id}'
+        if self.jobs.start(name, ros_command(argv, self.workspace_path()), cwd=cwd):
+            self.lab_jobs.insert('', 'end', iid=name, text=name+'   '+shlex.join(argv))
+
+    def stop_lab(self):
+        for name in self.lab_jobs.selection():
+            self.jobs.stop(name)
 
     def add_folder(self, parent, path):
         item = self.tree.insert(parent, 'end', text=path.name or str(path), values=(str(path),))
@@ -419,6 +491,10 @@ class App(tk.Tk):
 
     def stop_all(self):
         self.launch_after_build = False
+        for name in list(self.jobs.processes):
+            if not (name.startswith('ros-') or name == 'colcon'):
+                continue
+            self.jobs.stop(name)
         self.jobs.send('worker', {'op': 'quit'})
         for name in ('code', 'topic', 'worker', 'bridge', 'rviz', 'workspace'):
             self.jobs.stop(name)
@@ -634,6 +710,9 @@ class App(tk.Tk):
                     self.diagnostic.insert('1.0', data)
                 elif kind == 'workspace':
                     self.workspace()
+                elif kind == 'exit' and self.lab_jobs.exists(data[0]):
+                    self.lab_jobs.delete(data[0])
+                    self.refresh_tree()
                 elif kind == 'exit' and data[0] == 'workspace':
                     self.workspace_finished(data[1])
         except queue.Empty:
