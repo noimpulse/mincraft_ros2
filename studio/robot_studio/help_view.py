@@ -9,7 +9,7 @@ class HelpView(ttk.Frame):
         super().__init__(parent)
         toolbar = ttk.Frame(self)
         toolbar.pack(fill='x', pady=(0, 8))
-        ttk.Label(toolbar, text='Поиск по API робота').pack(side='left', padx=(0, 8))
+        ttk.Label(toolbar, text='Поиск по справке').pack(side='left', padx=(0, 8))
         self.query = tk.StringVar()
         entry = ttk.Entry(toolbar, textvariable=self.query)
         entry.pack(side='left', fill='x', expand=True)
@@ -35,6 +35,9 @@ class HelpView(ttk.Frame):
         self.text.tag_configure('code', font=('DejaVu Sans Mono', 10), background='#0c1724', lmargin1=12, lmargin2=12)
         self.text.tag_configure('match', background='#8a6416', foreground='#ffffff')
         content = path.read_text(encoding='utf-8') if path.is_file() else 'Справочник API отсутствует. Переустановите приложение.'
+        lab = path.with_name('lab.md')
+        if lab.is_file():
+            content = lab.read_text(encoding='utf-8') + '\n\n' + content
         code = False
         section = 0
         for line in content.splitlines():
