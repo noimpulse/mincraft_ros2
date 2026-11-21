@@ -9,7 +9,7 @@ import socket
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 import urllib.request
 import zipfile
 from .core import ROOT, PROGRAMS, CACHE, Jobs, load_settings, save_settings, ros_command
@@ -181,6 +181,12 @@ class App(tk.Tk):
         bar = self.row(self.editor)
         for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True)), ('Запустить код', self.run_code), ('Стоп код', lambda: self.jobs.stop('code'))]:
             self.button(bar, title, fn)
+        tools = self.row(self.editor)
+        self.button(tools, 'Добавить src', self.open_sources)
+        self.button(tools, 'Новая папка', lambda: self.create_entry(True))
+        self.button(tools, 'Новый файл', lambda: self.create_entry(False))
+        self.button(tools, 'Обновить дерево', self.refresh_tree)
+        self.button(tools, 'Открыть в системе', self.external_editor)
         pane = ttk.Panedwindow(self.editor, orient='horizontal')
         pane.pack(fill='both', expand=True)
         self.tree = ttk.Treeview(pane, show='tree')
@@ -256,8 +262,64 @@ class App(tk.Tk):
     def open_folder(self):
         name = filedialog.askdirectory(initialdir=str(PROGRAMS))
         if name:
-            self.tree.delete(*self.tree.get_children())
-            self.add_folder('', Path(name))
+            self.add_root(Path(name))
+
+    def workspace_path(self):
+        return Path(self.ws.get()).expanduser().absolute()
+
+    def add_root(self, path):
+        for item in self.tree.get_children():
+            if Path(self.tree.item(item, 'values')[0]) == path:
+                self.tree.focus(item)
+                self.tree.selection_set(item)
+                self.tree.see(item)
+                return
+        self.add_folder('', path)
+        self.add_root(path)
+
+    def open_sources(self):
+        path = self.workspace_path() / 'src'
+        path.mkdir(parents=True, exist_ok=True)
+        self.add_root(path)
+        self.tabs.select(self.editor)
+
+    def selected_directory(self):
+        item = self.tree.focus()
+        values = self.tree.item(item, 'values') if item else ()
+        path = Path(values[0]) if values else PROGRAMS
+        return path if path.is_dir() else path.parent
+
+    def refresh_tree(self):
+        for item in self.tree.get_children():
+            self.tree.delete(*self.tree.get_children(item))
+            self.tree.insert(item, 'end', text='…')
+            self.tree.item(item, open=False)
+
+    def create_entry(self, directory):
+        parent = self.selected_directory()
+        name = simpledialog.askstring('Создание', f'Имя в {parent} (можно вложенный путь)')
+        if not name:
+            return
+        try:
+            path = (parent / name).resolve()
+            if not path.is_relative_to(parent.resolve()) or path == parent.resolve():
+                raise ValueError('Выберите путь внутри текущей папки')
+            if directory:
+                path.mkdir(parents=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch(exist_ok=False)
+                self.open_file(path)
+            self.refresh_tree()
+            self.add_root(path if directory else path.parent)
+        except (OSError, ValueError) as ex:
+            messagebox.showerror('Создание', str(ex))
+
+    def external_editor(self):
+        path = str(self.selected_directory())
+        argv = ['code', path] if shutil.which('code') else ['xdg-open', path]
+        self.jobs.start('external', argv)
+
 
     def add_folder(self, parent, path):
         item = self.tree.insert(parent, 'end', text=path.name or str(path), values=(str(path),))
