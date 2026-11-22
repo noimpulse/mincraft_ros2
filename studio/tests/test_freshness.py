@@ -29,7 +29,7 @@ class FreshnessTests(unittest.TestCase):
         self.worker.state={};self.worker.last_rx=0.;self.worker.progress=None
         self.data=dict(robot='abc',dimension='world',tick=1,time=.05,scan=[1]*360,
             encoder_ticks=[0]*4,wheel_velocity=[0]*4,line_darkness=123,
-            mod_version='2.0.0',headlights=False)
+            mod_version='2.1.0',headlights=False)
 
     def receive(self):
         self.worker.telemetry(types.SimpleNamespace(data=json.dumps(self.data)))
