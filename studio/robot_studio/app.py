@@ -9,7 +9,7 @@ import socket
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 import urllib.request
 import zipfile
 from .core import ROOT, PROGRAMS, CACHE, Jobs, load_settings, save_settings, ros_command
@@ -25,7 +25,7 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title('Minecraft Robot Studio · 2.0.0 net2')
+        self.title('Minecraft Robot Studio · 2.1.0')
         self.geometry('1320x900')
         self.minsize(1000, 720)
         self.configure(bg='#111925')
@@ -45,7 +45,7 @@ class App(tk.Tk):
         style = ttk.Style(self)
         style.theme_use('clam')
         configure_style(style)
-        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.0', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
+        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.1', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
         ttk.Label(self, textvariable=self.banner, wraplength=1180).pack(anchor='w', padx=18, pady=4)
         self.main_panes = ttk.Panedwindow(self, orient='vertical')
         self.main_panes.pack(fill='both', expand=True, padx=12, pady=8)
@@ -55,11 +55,13 @@ class App(tk.Tk):
         self.installation = self.tab('Установка и диагностика')
         self.examples = self.tab('Библиотека примеров')
         self.editor = self.tab('Редактор')
-        self.help = self.tab('API робота')
+        self.lab = self.tab('ROS 2')
+        self.help = self.tab('Справка')
         self.build_dashboard()
         self.build_installation()
         self.build_examples()
         self.build_editor()
+        self.build_lab()
         manual = ROOT / 'docs/help.md'
         if not manual.is_file():
             manual = ROOT.parent / 'docs/help.md'
@@ -112,7 +114,7 @@ class App(tk.Tk):
 
     def build_dashboard(self):
         bar = self.row(self.dashboard)
-        for text, fn in [('Запустить мост', self.start_bridge), ('Подключить панель', self.start_worker), ('RViz', self.rviz), ('Остановить всё', self.stop_all)]:
+        for text, fn in [('Запустить мост', self.start_bridge), ('Подключить панель', self.start_worker), ('RViz · 3D и камера', self.rviz), ('Остановить всё', self.stop_all)]:
             self.button(bar, text, fn)
         body = ttk.Panedwindow(self.dashboard, orient='horizontal')
         body.pack(fill='both', expand=True)
@@ -181,6 +183,12 @@ class App(tk.Tk):
         bar = self.row(self.editor)
         for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True)), ('Запустить код', self.run_code), ('Стоп код', lambda: self.jobs.stop('code'))]:
             self.button(bar, title, fn)
+        tools = self.row(self.editor)
+        self.button(tools, 'Добавить src', self.open_sources)
+        self.button(tools, 'Новая папка', lambda: self.create_entry(True))
+        self.button(tools, 'Новый файл', lambda: self.create_entry(False))
+        self.button(tools, 'Обновить дерево', self.refresh_tree)
+        self.button(tools, 'Открыть в системе', self.external_editor)
         pane = ttk.Panedwindow(self.editor, orient='horizontal')
         pane.pack(fill='both', expand=True)
         self.tree = ttk.Treeview(pane, show='tree')
@@ -256,8 +264,134 @@ class App(tk.Tk):
     def open_folder(self):
         name = filedialog.askdirectory(initialdir=str(PROGRAMS))
         if name:
-            self.tree.delete(*self.tree.get_children())
-            self.add_folder('', Path(name))
+            self.add_root(Path(name))
+
+    def workspace_path(self):
+        return Path(self.ws.get()).expanduser().absolute()
+
+    def add_root(self, path):
+        for item in self.tree.get_children():
+            if Path(self.tree.item(item, 'values')[0]) == path:
+                self.tree.focus(item)
+                self.tree.selection_set(item)
+                self.tree.see(item)
+                return
+        self.add_folder('', path)
+        self.add_root(path)
+
+    def open_sources(self):
+        path = self.workspace_path() / 'src'
+        path.mkdir(parents=True, exist_ok=True)
+        self.add_root(path)
+        self.tabs.select(self.editor)
+
+    def selected_directory(self):
+        item = self.tree.focus()
+        values = self.tree.item(item, 'values') if item else ()
+        path = Path(values[0]) if values else PROGRAMS
+        return path if path.is_dir() else path.parent
+
+    def refresh_tree(self):
+        for item in self.tree.get_children():
+            self.tree.delete(*self.tree.get_children(item))
+            self.tree.insert(item, 'end', text='…')
+            self.tree.item(item, open=False)
+
+    def create_entry(self, directory):
+        parent = self.selected_directory()
+        name = simpledialog.askstring('Создание', f'Имя в {parent} (можно вложенный путь)')
+        if not name:
+            return
+        try:
+            path = (parent / name).resolve()
+            if not path.is_relative_to(parent.resolve()) or path == parent.resolve():
+                raise ValueError('Выберите путь внутри текущей папки')
+            if directory:
+                path.mkdir(parents=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch(exist_ok=False)
+                self.open_file(path)
+            self.refresh_tree()
+            self.add_root(path if directory else path.parent)
+        except (OSError, ValueError) as ex:
+            messagebox.showerror('Создание', str(ex))
+
+    def external_editor(self):
+        path = str(self.selected_directory())
+        argv = ['code', path] if shutil.which('code') else ['xdg-open', path]
+        self.jobs.start('external', argv)
+
+    def build_lab(self):
+        ttk.Label(self.lab, text='Рабочая область colcon', font=('DejaVu Sans', 14, 'bold')).pack(anchor='w')
+        ttk.Label(self.lab, textvariable=self.ws).pack(anchor='w')
+        bar = self.row(self.lab)
+        self.button(bar, 'Открыть src', self.open_sources)
+        self.button(bar, 'Пример узла', lambda: self.open_file(self.workspace_path() / 'src/robot_lab/robot_lab/encoder_trial.py'))
+        self.button(bar, 'Создать Python-пакет', lambda: self.create_package('ament_python'))
+        self.button(bar, 'Создать C++ пакет', lambda: self.create_package('ament_cmake'))
+        self.button(bar, 'Собрать пакеты', self.build_packages)
+        bar = self.row(self.lab)
+        self.button(bar, 'Терминал ROS', lambda: self.launch_lab(['xterm','-e','bash','-i'], self.workspace_path()))
+        ttk.Label(self.lab, text='Каждая команда запускается отдельным процессом. Выберите строку в списке для остановки.').pack(anchor='w')
+        row = self.row(self.lab)
+        self.lab_cmd = ttk.Combobox(row, width=70, values=[
+            'ros2 launch robot_lab lab.launch.py',
+            'ros2 param set /minecraft_robot/bridge camera_lossless true',
+            'ros2 param set /minecraft_robot/bridge camera_lossless false',
+            'ros2 node list', 'ros2 topic list -t', 'ros2 node info /minecraft_robot/bridge',
+            'ros2 topic hz /minecraft_robot/points', 'ros2 topic hz /minecraft_robot/camera/image_raw',
+            'ros2 run rqt_graph rqt_graph',
+            'ros2 run robot_lab encoder_trial --ros-args -r __ns:=/minecraft_robot'])
+        self.lab_cmd.current(0)
+        self.lab_cmd.pack(side='left', fill='x', expand=True)
+        self.button(row, 'Запустить', self.run_lab)
+        self.button(row, 'Остановить выбранное', self.stop_lab)
+        self.lab_jobs = ttk.Treeview(self.lab, show='tree', height=7)
+        self.lab_jobs.pack(fill='both', expand=True)
+        self.lab_id = 0
+
+    def create_package(self, kind):
+        name = simpledialog.askstring('ROS 2', 'Имя пакета, например my_robot')
+        if not name:
+            return
+        if not name.isascii() or not name[0].islower() or not name.replace('_','').isalnum() or name != name.lower():
+            messagebox.showerror('ROS 2', 'Используйте строчные латинские буквы, цифры и подчёркивания. Начните с буквы.')
+            return
+        src = self.workspace_path() / 'src'
+        src.mkdir(parents=True, exist_ok=True)
+        if (src/name).exists():
+            messagebox.showerror('ROS 2', 'Такая папка уже есть')
+            return
+        deps = ['rclpy'] if kind == 'ament_python' else ['rclcpp']
+        self.launch_lab(['ros2','pkg','create','--build-type',kind,'--node-name','controller',name,
+                         '--dependencies',*deps,'sensor_msgs','std_msgs','geometry_msgs'], src)
+
+    def build_packages(self):
+        if self.jobs.running('workspace') or self.jobs.running('colcon'):
+            return
+        if self.dirty and not self.save_file():
+            return
+        self.launch_lab(['colcon','build','--symlink-install'], self.workspace_path(), 'colcon')
+
+    def run_lab(self):
+        try:
+            argv = shlex.split(self.lab_cmd.get())
+            if not argv or argv[0] != 'ros2':
+                raise ValueError('Введите команду ros2, например ros2 node list')
+            self.launch_lab(argv, self.workspace_path())
+        except ValueError as ex:
+            messagebox.showerror('ROS 2', str(ex))
+
+    def launch_lab(self, argv, cwd, name=None):
+        self.lab_id += 1
+        name = name or f'ros-{self.lab_id}'
+        if self.jobs.start(name, ros_command(argv, self.workspace_path()), cwd=cwd):
+            self.lab_jobs.insert('', 'end', iid=name, text=name+'   '+shlex.join(argv))
+
+    def stop_lab(self):
+        for name in self.lab_jobs.selection():
+            self.jobs.stop(name)
 
     def add_folder(self, parent, path):
         item = self.tree.insert(parent, 'end', text=path.name or str(path), values=(str(path),))
@@ -291,7 +425,7 @@ class App(tk.Tk):
         self.jobs.start('code', ros_command(argv, self.ws.get()), cwd=self.path.parent)
 
     def open_example(self, path):
-        target = PROGRAMS / 'examples' / '2.0.0' / path.name
+        target = PROGRAMS / 'examples' / '2.1.0' / path.name
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists():
             shutil.copy2(path, target)
@@ -322,8 +456,8 @@ class App(tk.Tk):
         if not self.persist():
             return
         stamp = Path(self.ws.get()) / '.studio-version'
-        if not stamp.exists() or stamp.read_text().strip() != '2.0.0-net2':
-            self.write_log('Обновление ROS-пакета до 2.0.0 перед запуском моста…')
+        if not stamp.exists() or stamp.read_text().strip() != '2.1.0':
+            self.write_log('Обновление ROS-пакета до 2.1.0 перед запуском моста…')
             self.launch_after_build = True
             self.workspace()
             return
@@ -357,6 +491,10 @@ class App(tk.Tk):
 
     def stop_all(self):
         self.launch_after_build = False
+        for name in list(self.jobs.processes):
+            if not (name.startswith('ros-') or name == 'colcon'):
+                continue
+            self.jobs.stop(name)
         self.jobs.send('worker', {'op': 'quit'})
         for name in ('code', 'topic', 'worker', 'bridge', 'rviz', 'workspace'):
             self.jobs.stop(name)
@@ -525,6 +663,10 @@ class App(tk.Tk):
             self.imu_text.set('IMU: нет свежих данных')
             self.draw_scan([])
             return
+        if status.startswith('connected:'):
+            camera = {'minecraft':'рендер Minecraft', 'server_fallback':'резервный вид сервера'}.get(state.get('camera_source'), 'откройте RViz')
+            finish = ' · Лабиринт пройден!' if state.get('course_complete') else ''
+            self.banner.set('Робот подключён · Камера — '+camera+finish)
         counts = state.get('encoder_ticks', [])
         speeds = state.get('wheel_velocity', [])
         for index, (count, speed) in enumerate(zip(counts, speeds)):
@@ -557,7 +699,7 @@ class App(tk.Tk):
             y = cy - math.cos(a) * d * scale
             c.create_oval(x - 2, y - 2, x + 2, y + 2, fill='#ffa44b', outline='')
         c.create_polygon(cx, cy - 12, cx - 8, cy + 9, cx + 8, cy + 9, fill='#4de2ca')
-        c.create_text(12, 12, text='ЛИДАР 360° · вид сверху · вперёд ↑', anchor='nw', fill='#b7cdda')
+        c.create_text(12, 12, text='ЛИДАР · горизонтальный срез · 3D и камера в RViz · вперёд ↑', anchor='nw', fill='#b7cdda')
 
     def tick(self):
         try:
@@ -572,6 +714,9 @@ class App(tk.Tk):
                     self.diagnostic.insert('1.0', data)
                 elif kind == 'workspace':
                     self.workspace()
+                elif kind == 'exit' and self.lab_jobs.exists(data[0]):
+                    self.lab_jobs.delete(data[0])
+                    self.refresh_tree()
                 elif kind == 'exit' and data[0] == 'workspace':
                     self.workspace_finished(data[1])
         except queue.Empty:
