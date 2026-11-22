@@ -8,7 +8,11 @@ import pathlib,shutil,sys
 app,ws=map(pathlib.Path,sys.argv[1:])
 ws.mkdir(parents=True,exist_ok=True)
 source=app/'payload/ros2_ws/src'
-shutil.copytree(source,ws/'src',dirs_exist_ok=True)
+shutil.copytree(source/'minecraft_robot_bridge',ws/'src/minecraft_robot_bridge',dirs_exist_ok=True)
+# Students edit robot_lab. Never overwrite their copy on repair or upgrade.
+lab=ws/'src/robot_lab'
+if (source/'robot_lab').is_dir() and not lab.exists():
+    shutil.copytree(source/'robot_lab',lab)
 PY
 # ROS setup scripts read optional unset variables; source them without nounset.
 set +u
@@ -19,9 +23,9 @@ if ! rosdep check --from-paths src/minecraft_robot_bridge --ignore-src --rosdist
     rosdep update --rosdistro jazzy
     rosdep check --from-paths src/minecraft_robot_bridge --ignore-src --rosdistro jazzy
 fi
-colcon build --symlink-install --packages-select minecraft_robot_bridge
+colcon build --symlink-install --packages-select minecraft_robot_bridge robot_lab
 python3 - "$WS" <<'PY'
 import pathlib,sys
-(pathlib.Path(sys.argv[1])/'.studio-version').write_text('2.0.0-net2\n')
+(pathlib.Path(sys.argv[1])/'.studio-version').write_text('2.1.0\n')
 PY
 echo 'Workspace ready.'
