@@ -15,7 +15,7 @@ class Var:
 
 
 class Jobs:
-    def __init__(self):self.active=set();self.starts=[];self.stops=[]
+    def __init__(self):self.processes={};self.active=set();self.starts=[];self.stops=[]
     def running(self,name):return name in self.active
     def start(self,name,*args,**kwargs):
         if self.running(name):raise AssertionError('Duplicate process: '+name)
@@ -62,7 +62,7 @@ class WorkspaceFlowTests(unittest.TestCase):
     def test_success_launches_bridge_then_panel_once(self):
         a=self.app;a.start_bridge()
         a.jobs.active.discard('workspace')
-        (self.root/'.studio-version').write_text('2.0.0-net2\n')
+        (self.root/'.studio-version').write_text('2.1.0\n')
         a.workspace_finished(0)
         self.assertEqual(a.jobs.starts,['workspace','bridge'])
         self.assertEqual(len(a.scheduled),1)
@@ -76,7 +76,7 @@ class WorkspaceFlowTests(unittest.TestCase):
         self.assertEqual(a.scheduled,[])
 
     def test_delayed_panel_callback_cannot_start_during_rebuild(self):
-        a=self.app;(self.root/'.studio-version').write_text('2.0.0-net2\n');a.start_bridge()
+        a=self.app;(self.root/'.studio-version').write_text('2.1.0\n');a.start_bridge()
         callback=a.scheduled.pop();a.workspace();callback()
         self.assertEqual(a.jobs.starts,['bridge','workspace'])
 
