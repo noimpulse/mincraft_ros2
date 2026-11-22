@@ -53,7 +53,7 @@ def prepare(stage, jar):
         copy_clean(ROOT / 'studio' / name, stage / name)
     for name in ('run.sh', 'icon.svg'):
         shutil.copy2(ROOT / 'studio' / name, stage / name)
-    for name in ('help.md', 'physics.md'):
+    for name in ('help.md', 'physics.md', 'lab.md'):
         target = stage / 'docs' / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / 'docs' / name, target)
@@ -97,7 +97,10 @@ def source_zip(output):
             mode = 0o100755 if path.suffix == '.sh' or path.name == 'gradlew' else 0o100644
             info.external_attr = mode << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, path.read_bytes())
+            data = path.read_bytes()
+            if path.suffix == '.sh' or path.name == 'gradlew':
+                data = data.replace(b'\r\n', b'\n')
+            archive.writestr(info, data)
 
 
 def build(output, jar=None, rebuild_mod=False, source_output=None):
