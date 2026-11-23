@@ -29,7 +29,7 @@ def verify(path):
             assert not set(name.parts) & {'tools', 'tests', 'test', '.gradle', '__pycache__'}, 'Developer debris in runtime'
             files[str(name)] = archive.extractfile(member).read()
     metadata = json.loads(files['release.json'])
-    assert metadata['version'] == '2.0.0'
+    assert metadata['version'] == '2.1.0'
     assert metadata['motor_interface'] == 'encoder_velocity' and metadata['darkness_adc'] == [0, 4095]
     assert len([name for name in files if name.startswith('examples/') and name.endswith('.py')]) == 14
     assert files['docs/help.md'].decode().count('\n## ') >= 14
@@ -45,7 +45,14 @@ def verify(path):
     assert not any(node.text == 'ament_python' for node in package.findall('buildtool_depend'))
     urdf = ET.fromstring(files['payload/ros2_ws/src/minecraft_robot_bridge/urdf/robot.urdf'])
     assert len([link for link in urdf.findall('link') if link.attrib['name'].startswith('line_')]) == 1
+    assert {'camera_optical_frame','laser_link'} <= {link.attrib['name'] for link in urdf.findall('link')}
+    for name in ('launch/lab.launch.py','robot_lab/observe.py','robot_lab/encoder_trial.py','resource/robot_lab'):
+        assert 'payload/ros2_ws/src/robot_lab/'+name in files
     with zipfile.ZipFile(io.BytesIO(files['payload/rosrobot-studio.jar'])) as jar:
+        assert jar.read('rosrobot.accesswidener').startswith(b'accessWidener v2 intermediary')
+        for cls in ('GameCamera','CameraLink','Perception','Course','RampBlock','RampModel'):
+            assert jar.read('dev/rosrobot/'+cls+'.class')
+        assert len(json.loads(jar.read('assets/rosrobot/blockstates/ramp.json'))['variants']) == 16
         assert json.loads(jar.read('fabric.mod.json'))['version'] == metadata['version']
         robot_class = jar.read('dev/rosrobot/RobotEntity.class')
         assert int.from_bytes(robot_class[6:8], 'big') == 71
