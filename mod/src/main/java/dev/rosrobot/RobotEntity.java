@@ -20,6 +20,24 @@ public final class RobotEntity extends Entity {
     private final double[] position = drive.position;
     private double vx, vy, vz, omega, ax, ay, az, vertical;
     Course course;
+    private long holdUntil;
+
+    void halt(){
+        drive.reset();
+        vx=vy=vz=vertical=omega=ax=ay=az=pitch=roll=offset=pitchRate=rollRate=0;
+        bumperUntil=0;
+        bumper=false;
+        setVelocity(Vec3d.ZERO);
+        java.util.Arrays.fill(encoderVelocity,0);
+        holdUntil=RosRobotMod.ticks+20;
+        CameraLink.reset();
+    }
+
+    void startAt(double x,double y,double z){
+        halt();
+        refreshPositionAndAngles(x,y,z,-90,0);
+        fallDistance=0;
+    }
     private double pitch,roll,offset,pitchRate,rollRate;
     private static final TrackedData<Float> TILT=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
     private static final TrackedData<Float> BANK=DataTracker.registerData(RobotEntity.class,TrackedDataHandlerRegistry.FLOAT);
@@ -87,7 +105,8 @@ public final class RobotEntity extends Entity {
         offset=ramp && supported>0?Math.max(-.32,Math.min(0,sum/supported-getY())):0;
         pitchRate=(pitch-oldPitch)/Drive.DT;rollRate=(roll-oldRoll)/Drive.DT;
         dataTracker.set(TILT,(float)pitch);dataTracker.set(BANK,(float)roll);dataTracker.set(LIFT,(float)offset);
-        drive.step(valid?c.wheels():new double[4],contacts,surfaces,pitch,roll);
+        boolean enabled=valid && RosRobotMod.ticks>=holdUntil && (course==null || !course.finished());
+        drive.step(enabled?c.wheels():new double[4],contacts,surfaces,pitch,roll);
         for(int i=0;i<4;i++) {
             long count=Math.round(position[i]*ENCODER_CPR/(2*Math.PI));
             encoderVelocity[i]=(count-encoderTicks[i])*(2*Math.PI/ENCODER_CPR)/Drive.DT;
@@ -160,6 +179,8 @@ public final class RobotEntity extends Entity {
         double cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll);
         double normal=-sp*ax+cp*az;
         j.add("accel",RosRobotMod.JSON.toJsonTree(new double[]{cp*ax+sp*az,cr*ay+sr*normal,-sr*ay+cr*normal}));
+        j.addProperty("course_level",course==null?0:course.level());
+        j.addProperty("course_attempt",course==null?0:course.attempt());
         j.addProperty("course_complete",course!=null && course.finished());
         double[] encoded=new double[4];
         for(int i=0;i<4;i++) encoded[i]=encoderTicks[i]*(2*Math.PI/ENCODER_CPR);
