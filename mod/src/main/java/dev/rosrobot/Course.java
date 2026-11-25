@@ -1,77 +1,203 @@
 package dev.rosrobot;
 
+import java.util.UUID;
 import net.minecraft.block.*;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.*;
-import net.minecraft.nbt.NbtCompound;
 
-/** Each cell is 3 m square. The final eastbound corridor contains the only ascent. */
+/** One cell spans three blocks. A bridge rises one metre, crosses a deck and descends. */
 final class Course {
-    static final String[] MAP={
-        "#############",
-        "#A..#...#...#",
-        "###.#.#.#.#.#",
-        "#...#.#...#.#",
-        "#.###.#####.#",
-        "#.....#.....#",
-        "#.#####.###.#",
-        "#...#...#...#",
-        "#####.#######",
-        "#.....R..B###",
-        "#############"
+    static final String[][] MAPS = {
+        {
+            "#############",
+            "#A.......####",
+            "########.####",
+            "########...##",
+            "########.#.##",
+            "##.......#.##",
+            "##.#####.####",
+            "##....##B####",
+            "#############",
+            "#############",
+            "#############"
+        },
+        {
+            "#############",
+            "#A.......####",
+            "########.####",
+            "####.###....#",
+            "####.###.##.#",
+            "##.......##.#",
+            "##.###.####.#",
+            "##...#...#..#",
+            "##.#.###.####",
+            "##B#...#.####",
+            "#############"
+        },
+        {
+            "#############",
+            "#A.......####",
+            "########.####",
+            "##..........#",
+            "##.##.#####.#",
+            "##.##....#..#",
+            "##.##########",
+            "##.........B#",
+            "#########.###",
+            "##........###",
+            "#############"
+        }
     };
+    private static final int WIDTH=39, DEPTH=33;
     private final BlockPos origin;
-    private int stage;
-    Course(BlockPos origin,int stage){this.origin=origin;this.stage=stage;}
-    void save(NbtCompound n){n.putLong("Course",origin.asLong());n.putInt("Progress",stage);}
-    static Course load(NbtCompound n){return n.contains("Course")?new Course(BlockPos.fromLong(n.getLong("Course")),n.getInt("Progress")):null;}
+    private UUID owner;
+    private int level, progress, attempt;
+    private boolean done, legacy;
 
-    static int build(ServerCommandSource s) {
-        ServerWorld w=s.getWorld();
-        BlockPos o=BlockPos.ofFloored(s.getPosition()).add(-4,5,-4);
-        int width=MAP[0].length()*3, depth=MAP.length*3;
-        // Preflight the entire volume before writing any blocks.
-        for(BlockPos p:BlockPos.iterate(o,o.add(width-1,5,depth-1))) {
-            if(w.isOutOfHeightLimit(p) || !w.getWorldBorder().contains(p) || !w.getBlockState(p).isAir()) {
-                s.sendError(Text.literal("Нужен свободный объём 39×6×33. Занято или вне мира: "+p.toShortString()));
+    private Course(BlockPos origin,int level) {
+        this.origin=origin;
+        this.level=level;
+    }
+
+    int level(){return legacy?0:level;}
+    int attempt(){return attempt;}
+    boolean finished(){return done;}
+
+    void save(NbtCompound n){
+        n.putLong("Course",origin.asLong());
+        n.putInt("Progress",progress);
+        if(legacy)return;
+        n.putInt("CourseLevel",level);
+        n.putInt("Attempt",attempt);
+        n.putBoolean("CourseDone",done);
+        if(owner!=null)n.putUuid("CourseOwner",owner);
+    }
+
+    static Course load(NbtCompound n){
+        if(!n.contains("Course"))return null;
+        Course c=new Course(BlockPos.fromLong(n.getLong("Course")),n.getInt("CourseLevel"));
+        c.legacy=!n.contains("CourseLevel");
+        if(!c.legacy && (c.level<1 || c.level>MAPS.length))return null;
+        c.progress=n.getInt("Progress");
+        c.attempt=n.getInt("Attempt");
+        c.done=c.legacy?c.progress==3:n.getBoolean("CourseDone");
+        if(n.containsUuid("CourseOwner"))c.owner=n.getUuid("CourseOwner");
+        return c;
+    }
+
+    private BlockPos floor(){return origin.add(0,0,(level-1)*DEPTH);}
+
+    private static BlockState deck(int distance){
+        if(distance<4)return RosRobotMod.RAMP.section(Direction.EAST,distance);
+        if(distance<7)return Blocks.SMOOTH_STONE.getDefaultState();
+        return RosRobotMod.RAMP.section(Direction.WEST,10-distance);
+    }
+
+    private static void buildFloor(ServerWorld world,BlockPos start,int number){
+        String[] map=MAPS[number-1];
+        for(int z=0;z<DEPTH;z++)for(int x=0;x<WIDTH;x++){
+            char cell=map[z/3].charAt(x/3);
+            BlockPos p=start.add(x,0,z);
+            Block floor=switch(cell){
+                case 'A' -> Blocks.LIME_CONCRETE;
+                case 'B' -> Blocks.GOLD_BLOCK;
+                default -> Blocks.SMOOTH_STONE;
+            };
+            world.setBlockState(p,floor.getDefaultState(),2);
+            if(cell=='#'){
+                for(int y=1;y<=4;y++){
+                    Block wall=y==4?Blocks.CYAN_CONCRETE:Blocks.STONE_BRICKS;
+                    if(y==3 && (x+z)%5==0)wall=Blocks.SEA_LANTERN;
+                    world.setBlockState(p.up(y),wall.getDefaultState(),2);
+                }
+            }else{
+                int first=z/3==1?7:number==3 && z/3==7?10:-100;
+                if(x>=first && x<first+11)world.setBlockState(p.up(),deck(x-first),2);
+            }
+        }
+    }
+
+    static int build(ServerCommandSource s,int first){
+        ServerWorld world=s.getWorld();
+        BlockPos origin=BlockPos.ofFloored(s.getPosition()).add(-4,5,-4);
+        for(BlockPos p:BlockPos.iterate(origin,origin.add(WIDTH-1,5,DEPTH*MAPS.length-1))){
+            if(world.isOutOfHeightLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isAir()){
+                s.sendError(Text.literal("Нужен свободный объём 39 × 99 блоков высотой 6. Помеха "+p.toShortString()));
                 return 0;
             }
         }
-        for(int z=0;z<depth;z++) for(int x=0;x<width;x++) {
-            char cell=MAP[z/3].charAt(x/3);
-            BlockPos p=o.add(x,0,z);
-            w.setBlockState(p,(cell=='A'?Blocks.LIME_CONCRETE:Blocks.SMOOTH_STONE).getDefaultState(),2);
-            if(cell=='#') for(int y=1;y<=4;y++)
-                w.setBlockState(p.up(y),(z/3==9 && x==30 && y==2?Blocks.GOLD_BLOCK:y==4?Blocks.CYAN_CONCRETE:Blocks.STONE_BRICKS).getDefaultState(),2);
-            else if(z/3==9 && x>=18) {
-                BlockState top=x<22?RosRobotMod.RAMP.section(Direction.EAST,x-18)
-                    :(cell=='B'?Blocks.GOLD_BLOCK:Blocks.SMOOTH_STONE).getDefaultState();
-                w.setBlockState(p.up(),top,2);
-            }
+        for(int i=0;i<MAPS.length;i++)buildFloor(world,origin.add(0,0,i*DEPTH),i+1);
+        RobotEntity robot=new RobotEntity(RosRobotMod.ROBOT,world);
+        Course course=new Course(origin,first);
+        robot.course=course;
+        if(s.getEntity() instanceof ServerPlayerEntity player)course.owner=player.getUuid();
+        course.place(robot);
+        if(!world.spawnEntity(robot)){
+            s.sendError(Text.literal("Не удалось создать робота"));
+            return 0;
         }
-        RobotEntity r=new RobotEntity(RosRobotMod.ROBOT,w);
-        r.refreshPositionAndAngles(o.getX()+4.5,o.getY()+1,o.getZ()+4.5,-90,0);
-        r.setCustomName(Text.literal("A → B"));
-        r.course=new Course(o,0);
-        if(!w.spawnEntity(r)){s.sendError(Text.literal("Не удалось создать робота"));return 0;}
-        RosRobotMod.active=r.getUuid();
-        if(s.getEntity() instanceof net.minecraft.server.network.ServerPlayerEntity player)
-            player.teleport(w,o.getX()+3.4,o.getY()+1,o.getZ()+3.4,-90,15);
-        s.sendFeedback(()->Text.literal("Старт A. Проведите робота по пандусу на золотую площадку B."),false);
+        RosRobotMod.active=robot.getUuid();
+        course.follow(robot);
+        s.sendFeedback(()->Text.literal("Уровень "+first+"/3. Пройдите подъём и спуск до золотой площадки."),false);
         return 1;
     }
-    void update(RobotEntity r) {
-        if(stage==3 || !r.isOnGround()) return;
-        double x=r.getX()-origin.getX(), y=r.getY()-origin.getY(), z=r.getZ()-origin.getZ();
-        if(stage==0 && x>=3 && x<6 && z>=3 && z<6 && Math.abs(y-1)<.1)stage=1;
-        if(z<27 || z>=30)return;
-        if(stage==1 && x>=19 && x<21 && y>1 && y<2.1)stage=2;
-        if(stage==2 && x>=27 && x<30 && Math.abs(y-2)<.1) {
-            stage=3;
-            r.getServer().getPlayerManager().broadcast(Text.literal("✓ Лабиринт пройден! Робот добрался из A в B."),false);
+
+    private void place(RobotEntity robot){
+        progress=0;
+        done=false;
+        attempt++;
+        BlockPos p=floor();
+        robot.startAt(p.getX()+4.5,p.getY()+1,p.getZ()+4.5);
+        robot.setCustomName(Text.literal("ROS Robot · "+level+"/3"));
+    }
+
+    private void follow(RobotEntity robot){
+        if(owner==null)return;
+        var player=robot.getServer().getPlayerManager().getPlayer(owner);
+        if(player==null || player.getWorld()!=robot.getWorld() || player.squaredDistanceTo(robot)>10000)return;
+        BlockPos p=floor();
+        player.teleport((ServerWorld)robot.getWorld(),p.getX()+3.4,p.getY()+1,p.getZ()+3.4,-90,15);
+    }
+
+    boolean restart(RobotEntity robot){
+        if(legacy)return false;
+        place(robot);
+        follow(robot);
+        return true;
+    }
+
+    void update(RobotEntity robot){
+        if(done || !robot.isOnGround())return;
+        BlockPos p=legacy?origin:floor();
+        double x=robot.getX()-p.getX(), y=robot.getY()-p.getY(), z=robot.getZ()-p.getZ();
+        if(x<0 || z<0 || x>=WIDTH || z>=DEPTH)return;
+        if(legacy){
+            if(progress==0 && x>=3 && x<6 && z>=3 && z<6)progress=1;
+            if(z<27 || z>=30)return;
+            if(progress==1 && x>=19 && x<21 && y>1)progress=2;
+            if(progress!=2 || x<27 || x>=30 || Math.abs(y-2)>.1)return;
+            progress=3;
+        }else{
+            int row=(int)z/3;
+            // Each checkpoint is the flat top between the two slopes.
+            if(progress==0 && row==1 && x>=11 && x<14 && Math.abs(y-2)<.1)progress=1;
+            if(level==3 && progress==1 && row==7 && x>=14 && x<17 && Math.abs(y-2)<.1)progress=2;
+            if(progress<(level==3?2:1) || MAPS[level-1][row].charAt((int)x/3)!='B' || Math.abs(y-1)>.1)return;
+        }
+        var players=robot.getServer().getPlayerManager();
+        if(!legacy && level<MAPS.length){
+            level++;
+            place(robot);
+            follow(robot);
+            players.broadcast(Text.literal("Уровень "+(level-1)+" пройден! Старт уровня "+level+"/3."),false);
+        }else{
+            done=true;
+            robot.halt();
+            players.broadcast(Text.literal(legacy?"Лабиринт пройден!":"Финиш! Последний лабиринт пройден."),false);
         }
     }
-    boolean finished(){return stage==3;}
 }
