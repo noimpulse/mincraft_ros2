@@ -103,7 +103,8 @@ class Transport:
                                 self.last_tick = d.get('tick')
                                 self.rx_frames += 1
                                 with self.lock:
-                                    if self.robot != d['robot']:
+                                    if self.robot != d['robot'] or getattr(self, 'attempt', None) != d['course_attempt']:
+                                        self.attempt = d['course_attempt']
                                         self.targets.clear()
                                         self.headlights = False
                                         self.generation += 1
