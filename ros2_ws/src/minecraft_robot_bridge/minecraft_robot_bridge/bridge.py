@@ -60,6 +60,8 @@ class Bridge(Node):
         self.compressed_pub = self.create_publisher(CompressedImage, 'camera/image_raw/compressed', qos_profile_sensor_data)
         self.source_pub = self.create_publisher(String, 'camera/source', 1)
         self.info_pub = self.create_publisher(CameraInfo, 'camera/camera_info', qos_profile_sensor_data)
+        self.level_pub = self.create_publisher(Int32, 'course/level', 1)
+        self.course_pub = self.create_publisher(Int64MultiArray, 'course/state', 1)
         self.finish_pub = self.create_publisher(Bool, 'course/complete', 1)
         self.scan_pub = self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
         self.imu_pub = self.create_publisher(Imu, 'imu', qos_profile_sensor_data)
@@ -149,7 +151,7 @@ class Bridge(Node):
         if d is None:
             self.poll_stage = 'waiting TCP frame'
             return
-        identity = (d['robot'], d.get('dimension'), self.transport.generation)
+        identity = (d['robot'], d.get('dimension'), self.transport.generation, d.get('course_attempt', 0))
         if identity != self.identity or d['time'] < self.simtime:
             self.encoder = EncoderOdometry()
             self.identity = identity
@@ -211,6 +213,10 @@ class Bridge(Node):
                 self.image_pub.publish(image)
             except (ImportError, OSError, ValueError) as ex:
                 self.get_logger().warning('Camera: '+str(ex), throttle_duration_sec=5.)
+        level = d.get('course_level', 0)
+        self.level_pub.publish(Int32(data=level))
+        self.course_pub.publish(Int64MultiArray(data=[
+            level, d.get('course_attempt', 0), int(d.get('course_complete', False))]))
         self.finish_pub.publish(Bool(data=d.get('course_complete', False)))
         x, y, yaw = self.encoder.pose
         z = self.encoder.height
