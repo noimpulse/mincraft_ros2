@@ -80,7 +80,7 @@ class Robot:
     def require(self, feature):
         self._online()
         if feature not in self.latest.get('protocol_features', '').split(','):
-            raise RuntimeError('Нет функции ' + feature + '. Установите мод Studio 2.1.0 и перезапустите Minecraft.')
+            raise RuntimeError('Нет функции ' + feature + '. Установите мод Studio 2.2.0 и перезапустите Minecraft.')
 
     def _publish(self, request):
         msg = String()
