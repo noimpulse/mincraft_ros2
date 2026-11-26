@@ -50,7 +50,7 @@ def telemetry(line):
     required = ('orientation', 'angular_velocity', 'accel', 'wheel_position', 'wheel_velocity', 'encoder_ticks', 'encoder_cpr')
     missing = [key for key in required if key not in d]
     if missing:
-        raise ValueError('Update Minecraft mod to 2.1.0; missing sensor fields: ' + ', '.join(missing))
+        raise ValueError('Update Minecraft mod to 2.2.0; missing sensor fields: ' + ', '.join(missing))
     for key, size in [('orientation', 4), ('angular_velocity', 3), ('accel', 3), ('wheel_position', 4), ('wheel_velocity', 4)]:
         if len(d[key]) != size or not all((isinstance(x, (float, int)) and math.isfinite(x) for x in d[key])):
             raise ValueError(key)
@@ -74,6 +74,11 @@ def telemetry(line):
     if type(d.get('course_complete',False)) is not bool:
         raise ValueError('course_complete')
     result = {key: value for key, value in d.items() if key in allowed or key == 'course_complete'}
+    for field in ('course_level', 'course_attempt'):
+        value = d.get(field, 0)
+        if type(value) is not int or not 0 <= value <= (3 if field == 'course_level' else 2147483647):
+            raise ValueError(field)
+        result[field] = value
     if 'jpeg' in d or 'png' in d:
         if type(d.get('image_tick')) is not int or not 0 <= d['image_tick'] <= d['tick']:
             raise ValueError('image_tick')
