@@ -1,7 +1,7 @@
 from glob import glob
 from setuptools import setup
 setup(
-    name='minecraft_robot_bridge', version='2.1.0', packages=['minecraft_robot_bridge'],
+    name='minecraft_robot_bridge', version='2.2.0', packages=['minecraft_robot_bridge'],
     data_files=[('share/ament_index/resource_index/packages', ['resource/minecraft_robot_bridge']),
                 ('share/minecraft_robot_bridge', ['package.xml']),
                 ('share/minecraft_robot_bridge/launch', glob('launch/*.py')),
