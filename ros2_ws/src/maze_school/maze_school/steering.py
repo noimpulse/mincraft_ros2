@@ -39,3 +39,48 @@ def centre_error(scan):
     if right < 2.25:
         errors.append(1.5-right)
     return sum(errors)/len(errors) if errors else 0.
+
+
+class Controller:
+    def __init__(self, route):
+        self.route = route
+        self.index = 0
+        self.start = None
+        self.settle = 0
+        self.finished = False
+
+    def update(self, counts, yaw, yaw_rate, pitch, scan):
+        if self.finished:
+            return STOP
+        leg = self.route[self.index]
+        error = wrap(HEADINGS[leg.direction]-yaw)
+        if self.settle:
+            self.settle -= 1
+            return STOP
+        if self.start is None:
+            # Разворот на месте. Гироскоп помогает начать торможение до цели.
+            if abs(error) > .055 or abs(yaw_rate) > .16:
+                turn = clamp(9*error-1.7*yaw_rate, 4.)
+                return [-turn, turn, -turn, turn]
+            self.start = sum(counts)/4
+
+        travel = (sum(counts)/4-self.start)*METRES_PER_TICK
+        front = sector(scan,180)
+        # На спуске луч может попасть в пол. Торец ищем ближе к концу участка.
+        approaching = travel > leg.length*.65 and abs(pitch) < .07
+        remaining = front-1.64 if approaching else math.inf
+        if remaining <= .10:
+            if self.index+1 == len(self.route):
+                self.finished = True
+            else:
+                self.index += 1
+                self.start = None
+                self.settle = 5
+            return STOP
+        if travel > leg.length+4:
+            raise RuntimeError('Не найдена торцевая стена. Проверьте старт и скан.')
+        speed = 4.5 if leg.bridge else 5.
+        speed = min(speed, max(1.1, 4*remaining))
+        desired = error + clamp(.65*centre_error(scan), .24)
+        turn = clamp(5*desired-.75*yaw_rate, 2.5)
+        return [speed-turn, speed+turn]*2
