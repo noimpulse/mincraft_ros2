@@ -36,7 +36,7 @@ class Bus:
         self.now=0.;self.subs=collections.defaultdict(list);self.queue=[];self.timers=[]
         self.transport=None;self.bridge=None;self.drop_first_command=True
         self.d=frame();self.d.update(protocol_features='lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics',
-            mod_version='2.1.0',line_darkness=2000)
+            mod_version='2.2.0',line_darkness=2000)
         self.sent=[];self.bumper=False;self.angles=[0.]*4
 
     def step(self):
@@ -279,8 +279,8 @@ class ScriptIntegrationTests(unittest.TestCase):
             module.main()
         self.assertEqual(events,['ignore','destroy','shutdown'])
 
-    def test_all_fourteen_shipped_examples_execute(self):
-        folder=Path(__file__).resolve().parents[4]/'studio/examples'
+    def test_legacy_client_programs_execute(self):
+        folder=Path(__file__).resolve().parents[4]/'studio/tests/legacy_programs'
         if not folder.exists():self.skipTest('Studio sources are outside this ROS workspace')
         examples=sorted(folder.glob('*.py'));self.assertEqual(len(examples),14)
         with contextlib.redirect_stdout(io.StringIO()):
