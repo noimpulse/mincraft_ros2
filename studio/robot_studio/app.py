@@ -25,7 +25,7 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title('Minecraft Robot Studio · 2.1.0')
+        self.title('Minecraft Robot Studio · 2.2.0')
         self.geometry('1320x900')
         self.minsize(1000, 720)
         self.configure(bg='#111925')
@@ -45,7 +45,7 @@ class App(tk.Tk):
         style = ttk.Style(self)
         style.theme_use('clam')
         configure_style(style)
-        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.1', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
+        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.2', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
         ttk.Label(self, textvariable=self.banner, wraplength=1180).pack(anchor='w', padx=18, pady=4)
         self.main_panes = ttk.Panedwindow(self, orient='vertical')
         self.main_panes.pack(fill='both', expand=True, padx=12, pady=8)
@@ -456,8 +456,8 @@ class App(tk.Tk):
         if not self.persist():
             return
         stamp = Path(self.ws.get()) / '.studio-version'
-        if not stamp.exists() or stamp.read_text().strip() != '2.1.0':
-            self.write_log('Обновление ROS-пакета до 2.1.0 перед запуском моста…')
+        if not stamp.exists() or stamp.read_text().strip() != '2.2.0':
+            self.write_log('Обновление ROS-пакета до 2.2.0 перед запуском моста…')
             self.launch_after_build = True
             self.workspace()
             return
@@ -665,7 +665,10 @@ class App(tk.Tk):
             return
         if status.startswith('connected:'):
             camera = {'minecraft':'рендер Minecraft', 'server_fallback':'резервный вид сервера'}.get(state.get('camera_source'), 'откройте RViz')
-            finish = ' · Лабиринт пройден!' if state.get('course_complete') else ''
+            level = state.get('course_level', 0)
+            finish = f' · Уровень {level}/3' if level else ''
+            if state.get('course_complete'):
+                finish += ' · Финиш!'
             self.banner.set('Робот подключён · Камера — '+camera+finish)
         counts = state.get('encoder_ticks', [])
         speeds = state.get('wheel_velocity', [])
