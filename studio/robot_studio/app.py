@@ -25,7 +25,7 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title('Minecraft Robot Studio · 2.1.0')
+        self.title('Minecraft Robot Studio · 2.2.0')
         self.geometry('1320x900')
         self.minsize(1000, 720)
         self.configure(bg='#111925')
@@ -45,7 +45,7 @@ class App(tk.Tk):
         style = ttk.Style(self)
         style.theme_use('clam')
         configure_style(style)
-        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.1', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
+        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.2', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
         ttk.Label(self, textvariable=self.banner, wraplength=1180).pack(anchor='w', padx=18, pady=4)
         self.main_panes = ttk.Panedwindow(self, orient='vertical')
         self.main_panes.pack(fill='both', expand=True, padx=12, pady=8)
@@ -53,13 +53,11 @@ class App(tk.Tk):
         self.main_panes.add(self.tabs, weight=3)
         self.dashboard = self.tab('Робот')
         self.installation = self.tab('Установка и диагностика')
-        self.examples = self.tab('Библиотека примеров')
         self.editor = self.tab('Редактор')
         self.lab = self.tab('ROS 2')
         self.help = self.tab('Справка')
         self.build_dashboard()
         self.build_installation()
-        self.build_examples()
         self.build_editor()
         self.build_lab()
         manual = ROOT / 'docs/help.md'
@@ -156,32 +154,9 @@ class App(tk.Tk):
         self.diagnostic.pack(fill='both', expand=True, pady=10)
         self.diagnostic.insert('1.0', 'Целевая система: Ubuntu 24.04, обычный Linux или WSL2.\nauto: сначала 127.0.0.1, затем Windows-шлюз WSL.\nНа вкладке «API робота» описаны методы Python, аргументы и датчики.\nУстановка потребует Интернет и пароль администратора через системное окно.\n')
 
-    def build_examples(self):
-        bar = self.row(self.examples)
-        for title, topic in [('Лидар', 'scan'), ('Энкодеры', 'joint_states'), ('Бампер', 'bumper'), ('Одометрия', 'odom'), ('Темнота', 'line_sensor'), ('Фары', 'headlights/state'), ('Состояние', 'status')]:
-            self.button(bar, title, lambda t=topic: self.topic(t))
-        self.button(bar, 'Остановить просмотр', lambda: self.jobs.stop('topic'))
-        ttk.Label(self.examples, text='Примеры открываются в редакторе. Перед запуском нужен работающий мост.').pack(anchor='w', pady=14)
-        listing = ttk.Treeview(self.examples, columns=('file',), show='headings', height=12)
-        listing.heading('file', text='Выберите пример и откройте двойным щелчком')
-        listing.column('file', width=800)
-        listing.pack(fill='both', expand=True, pady=8)
-        paths = {}
-        for path in sorted((ROOT / 'examples').glob('*.py')):
-            item = listing.insert('', 'end', values=(path.stem,))
-            paths[item] = path
-
-        def selected(event=None):
-            item = listing.focus()
-            if item in paths:
-                self.open_example(paths[item])
-        listing.bind('<Double-1>', selected)
-        self.button(self.row(self.examples), 'Открыть пример', selected)
-        ttk.Label(self.examples, text='Открыть → при необходимости изменить код → Запустить код.\nПримеры ожидают мост и проверяют выполнение. Стоп код — завершить скрипт.\nПри обновлении пересоберите ROS-пакет и установите новый мод, затем полностью перезапустите Minecraft.', wraplength=1000).pack(anchor='w', pady=8)
-
     def build_editor(self):
         bar = self.row(self.editor)
-        for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True)), ('Запустить код', self.run_code), ('Стоп код', lambda: self.jobs.stop('code'))]:
+        for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True)), ('Запустить код', self.run_code), ('Стоп код', self.stop_code)]:
             self.button(bar, title, fn)
         tools = self.row(self.editor)
         self.button(tools, 'Добавить src', self.open_sources)
@@ -327,15 +302,23 @@ class App(tk.Tk):
         ttk.Label(self.lab, textvariable=self.ws).pack(anchor='w')
         bar = self.row(self.lab)
         self.button(bar, 'Открыть src', self.open_sources)
-        self.button(bar, 'Пример узла', lambda: self.open_file(self.workspace_path() / 'src/robot_lab/robot_lab/encoder_trial.py'))
         self.button(bar, 'Создать Python-пакет', lambda: self.create_package('ament_python'))
         self.button(bar, 'Создать C++ пакет', lambda: self.create_package('ament_cmake'))
         self.button(bar, 'Собрать пакеты', self.build_packages)
         bar = self.row(self.lab)
+        self.button(bar, 'Код лабиринтов', lambda: self.open_lesson('navigator.py'))
+        self.button(bar, 'Код датчиков', lambda: self.open_lesson('sensors.py'))
         self.button(bar, 'Терминал ROS', lambda: self.launch_lab(['xterm','-e','bash','-i'], self.workspace_path()))
         ttk.Label(self.lab, text='Каждая команда запускается отдельным процессом. Выберите строку в списке для остановки.').pack(anchor='w')
         row = self.row(self.lab)
+        self.lessons = {
+            'Пройти все уровни': 'ros2 launch maze_school course.launch.py',
+            'Камера и 3D-лидар': 'ros2 run maze_school sensors --ros-args -r __ns:=/minecraft_robot',
+            **{f'Только уровень {i}': f'ros2 launch maze_school course.launch.py level:={i}'
+               for i in (1,2,3)},
+        }
         self.lab_cmd = ttk.Combobox(row, width=70, values=[
+            *self.lessons,
             'ros2 launch robot_lab lab.launch.py',
             'ros2 param set /minecraft_robot/bridge camera_lossless true',
             'ros2 param set /minecraft_robot/bridge camera_lossless false',
@@ -374,12 +357,31 @@ class App(tk.Tk):
             return
         self.launch_lab(['colcon','build','--symlink-install'], self.workspace_path(), 'colcon')
 
+    def open_lesson(self, filename):
+        folder = self.workspace_path() / 'src/maze_school/maze_school'
+        if not (folder / filename).is_file():
+            messagebox.showinfo('ROS 2', 'Сначала запустите мост для установки учебного пакета.')
+            return
+        self.add_root(folder)
+        item = self.tree.focus()
+        self.expand_folder()
+        self.tree.item(item, open=True)
+        self.open_file(folder / filename)
+
     def run_lab(self):
         try:
-            argv = shlex.split(self.lab_cmd.get())
+            selection = self.lab_cmd.get()
+            argv = shlex.split(self.lessons.get(selection, selection))
             if not argv or argv[0] != 'ros2':
                 raise ValueError('Введите команду ros2, например ros2 node list')
-            self.launch_lab(argv, self.workspace_path())
+            if argv[:4] == ['ros2','launch','maze_school','course.launch.py']:
+                if self.dirty and not self.save_file():
+                    return
+                self.launch_lab(argv, self.workspace_path(), 'ros-course')
+            elif argv[:4] == ['ros2','run','maze_school','sensors']:
+                self.launch_lab(argv, self.workspace_path(), 'ros-sensors')
+            else:
+                self.launch_lab(argv, self.workspace_path())
         except ValueError as ex:
             messagebox.showerror('ROS 2', str(ex))
 
@@ -418,18 +420,25 @@ class App(tk.Tk):
         if values and Path(values[0]).is_file():
             self.open_file(values[0])
 
+    def stop_code(self):
+        for name in ('code','ros-course','ros-sensors'):
+            self.jobs.stop(name)
+
     def run_code(self):
         if not self.save_file():
             return
+        if self.path.parent == self.workspace_path() / 'src/maze_school/maze_school':
+            self.tabs.select(self.lab)
+            if self.path.stem in ('sensors','perception'):
+                self.lab_cmd.set('Камера и 3D-лидар')
+            elif self.path.stem.startswith('level_'):
+                self.lab_cmd.set('Только уровень '+self.path.stem.split('_')[-1])
+            else:
+                self.lab_cmd.set('Пройти все уровни')
+            self.run_lab()
+            return
         argv = ['env', 'PYTHONUNBUFFERED=1', '/usr/bin/python3', str(self.path)]
         self.jobs.start('code', ros_command(argv, self.ws.get()), cwd=self.path.parent)
-
-    def open_example(self, path):
-        target = PROGRAMS / 'examples' / '2.1.0' / path.name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists():
-            shutil.copy2(path, target)
-        self.open_file(target)
 
     def persist(self):
         try:
@@ -456,8 +465,8 @@ class App(tk.Tk):
         if not self.persist():
             return
         stamp = Path(self.ws.get()) / '.studio-version'
-        if not stamp.exists() or stamp.read_text().strip() != '2.1.0':
-            self.write_log('Обновление ROS-пакета до 2.1.0 перед запуском моста…')
+        if not stamp.exists() or stamp.read_text().strip() != '2.2.0':
+            self.write_log('Обновление ROS-пакета до 2.2.0 перед запуском моста…')
             self.launch_after_build = True
             self.workspace()
             return
@@ -665,7 +674,10 @@ class App(tk.Tk):
             return
         if status.startswith('connected:'):
             camera = {'minecraft':'рендер Minecraft', 'server_fallback':'резервный вид сервера'}.get(state.get('camera_source'), 'откройте RViz')
-            finish = ' · Лабиринт пройден!' if state.get('course_complete') else ''
+            level = state.get('course_level', 0)
+            finish = f' · Уровень {level}/3' if level else ''
+            if state.get('course_complete'):
+                finish += ' · Финиш!'
             self.banner.set('Робот подключён · Камера — '+camera+finish)
         counts = state.get('encoder_ticks', [])
         speeds = state.get('wheel_velocity', [])
