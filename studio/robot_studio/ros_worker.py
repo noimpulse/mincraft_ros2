@@ -54,8 +54,8 @@ class Worker(Node):
             state['status'] = 'Нет обновлений Minecraft. Проверьте паузу мира и TCP-связь; прежний скан не является текущим измерением.'
             for key in ('scan', 'encoder_ticks', 'wheel_velocity', 'line_darkness', 'accel', 'angular_velocity', 'bumper', 'lights'):
                 state.pop(key, None)
-        elif state.get('mod_version') != '2.1.0':
-            state['status'] = 'Установлен старый мод. Нужен мод 2.1.0: установите мод и перезапустите Minecraft.'
+        elif state.get('mod_version') != '2.2.0':
+            state['status'] = 'Установлен старый мод. Нужен мод 2.2.0: установите мод и перезапустите Minecraft.'
         print(json.dumps({'telemetry': state}, allow_nan=False), flush=True)
 
 def main():
