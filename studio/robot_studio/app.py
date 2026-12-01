@@ -332,6 +332,8 @@ class App(tk.Tk):
         self.button(bar, 'Создать C++ пакет', lambda: self.create_package('ament_cmake'))
         self.button(bar, 'Собрать пакеты', self.build_packages)
         bar = self.row(self.lab)
+        self.button(bar, 'Код лабиринтов', lambda: self.open_lesson('navigator.py'))
+        self.button(bar, 'Код датчиков', lambda: self.open_lesson('sensors.py'))
         self.button(bar, 'Терминал ROS', lambda: self.launch_lab(['xterm','-e','bash','-i'], self.workspace_path()))
         ttk.Label(self.lab, text='Каждая команда запускается отдельным процессом. Выберите строку в списке для остановки.').pack(anchor='w')
         row = self.row(self.lab)
@@ -373,6 +375,17 @@ class App(tk.Tk):
         if self.dirty and not self.save_file():
             return
         self.launch_lab(['colcon','build','--symlink-install'], self.workspace_path(), 'colcon')
+
+    def open_lesson(self, filename):
+        folder = self.workspace_path() / 'src/maze_school/maze_school'
+        if not (folder / filename).is_file():
+            messagebox.showinfo('ROS 2', 'Сначала запустите мост для установки учебного пакета.')
+            return
+        self.add_root(folder)
+        item = self.tree.focus()
+        self.expand_folder()
+        self.tree.item(item, open=True)
+        self.open_file(folder / filename)
 
     def run_lab(self):
         try:
