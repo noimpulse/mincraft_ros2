@@ -4,10 +4,10 @@ if [[ $EUID == 0 ]]; then echo "Запускайте установщик без
 if [[ ! -f /etc/os-release ]]; then echo 'Требуется Ubuntu 24.04'; exit 1; fi
 . /etc/os-release
 if [[ "$ID" != ubuntu || "$VERSION_ID" != 24.04 ]]; then echo 'Поддерживается Ubuntu 24.04, включая WSL2.'; exit 1; fi
-if ! command -v python3 >/dev/null || ! python3 -c 'import tkinter, PIL.Image' 2>/dev/null || ! command -v xterm >/dev/null; then
+if ! command -v python3 >/dev/null || ! python3 -c 'import tkinter, PIL.Image, numpy' 2>/dev/null || ! command -v xterm >/dev/null; then
     echo 'Установка компонентов интерфейса. Потребуется пароль Linux.'
     sudo apt-get update
-    sudo apt-get install -y python3 python3-tk python3-pil xterm
+    sudo apt-get install -y python3 python3-tk python3-pil python3-numpy xterm
 fi
 python3 - "$0" "DIGEST" <<'PY'
 import hashlib,io,os,pathlib,shlex,subprocess,sys,tarfile
@@ -17,7 +17,7 @@ body=raw[raw.index(marker)+len(marker):]
 if hashlib.sha256(body).hexdigest()!=sys.argv[2]:raise SystemExit('Повреждён установщик: контрольная сумма не совпадает')
 home=pathlib.Path.home()
 data=pathlib.Path(os.environ.get('XDG_DATA_HOME',str(home/'.local/share')))/'minecraft-robot-studio'
-dest=data/('app-2.1.0-'+sys.argv[2][:8]);dest.mkdir(parents=True,exist_ok=True)
+dest=data/('app-2.2.0-'+sys.argv[2][:8]);dest.mkdir(parents=True,exist_ok=True)
 with tarfile.open(fileobj=io.BytesIO(body),mode='r:gz') as tar:tar.extractall(dest,filter='data')
 bindir=home/'.local/bin';bindir.mkdir(parents=True,exist_ok=True)
 launcher=bindir/'minecraft-robot-studio'
