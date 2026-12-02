@@ -29,9 +29,11 @@ def verify(path):
             assert not set(name.parts) & {'tools', 'tests', 'test', '.gradle', '__pycache__'}, 'Developer debris in runtime'
             files[str(name)] = archive.extractfile(member).read()
     metadata = json.loads(files['release.json'])
-    assert metadata['version'] == '2.1.0'
+    assert metadata['version'] == '2.2.0'
     assert metadata['motor_interface'] == 'encoder_velocity' and metadata['darkness_adc'] == [0, 4095]
-    assert len([name for name in files if name.startswith('examples/') and name.endswith('.py')]) == 14
+    assert not any(name.startswith('examples/') for name in files)
+    for module in ('navigator','steering','level_1','level_2','level_3','sensors','perception'):
+        assert 'payload/ros2_ws/src/maze_school/maze_school/'+module+'.py' in files
     assert files['docs/help.md'].decode().count('\n## ') >= 14
     app = ast.parse(files['robot_studio/app.py'].decode())
     cls = next(node for node in app.body if isinstance(node, ast.ClassDef) and node.name == 'App')
