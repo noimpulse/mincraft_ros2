@@ -49,7 +49,7 @@ def validate_jar(path):
 
 
 def prepare(stage, jar):
-    for name in ('robot_studio', 'scripts', 'examples', 'templates'):
+    for name in ('robot_studio', 'scripts', 'templates'):
         copy_clean(ROOT / 'studio' / name, stage / name)
     for name in ('run.sh', 'icon.svg'):
         shutil.copy2(ROOT / 'studio' / name, stage / name)
