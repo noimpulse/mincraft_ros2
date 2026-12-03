@@ -58,11 +58,13 @@ final class Course {
     private int level, progress, attempt;
     private boolean done, legacy;
 
-    private Course(BlockPos origin,int level) {
+    Course(BlockPos origin,int level) {
         this.origin=origin;
         this.level=level;
     }
 
+    boolean line(){return !legacy && level==0;}
+    String type(){return line()?"line":"maze";}
     int level(){return legacy?0:level;}
     int attempt(){return attempt;}
     boolean finished(){return done;}
@@ -81,7 +83,7 @@ final class Course {
         if(!n.contains("Course"))return null;
         Course c=new Course(BlockPos.fromLong(n.getLong("Course")),n.getInt("CourseLevel"));
         c.legacy=!n.contains("CourseLevel");
-        if(!c.legacy && (c.level<1 || c.level>MAPS.length))return null;
+        if(!c.legacy && (c.level<0 || c.level>MAPS.length))return null;
         c.progress=n.getInt("Progress");
         c.attempt=n.getInt("Attempt");
         c.done=c.legacy?c.progress==3:n.getBoolean("CourseDone");
@@ -89,7 +91,7 @@ final class Course {
         return c;
     }
 
-    private BlockPos floor(){return origin.add(0,0,(level-1)*DEPTH);}
+    private BlockPos floor(){return line()?origin:origin.add(0,0,(level-1)*DEPTH);}
 
     private static BlockState deck(int distance){
         if(distance<4)return RosRobotMod.RAMP.section(Direction.EAST,distance);
@@ -131,8 +133,12 @@ final class Course {
             }
         }
         for(int i=0;i<MAPS.length;i++)buildFloor(world,origin.add(0,0,i*DEPTH),i+1);
+        return spawn(s,new Course(origin,first));
+    }
+
+    static int spawn(ServerCommandSource s,Course course){
+        ServerWorld world=s.getWorld();
         RobotEntity robot=new RobotEntity(RosRobotMod.ROBOT,world);
-        Course course=new Course(origin,first);
         robot.course=course;
         if(s.getEntity() instanceof ServerPlayerEntity player)course.owner=player.getUuid();
         course.place(robot);
@@ -142,7 +148,7 @@ final class Course {
         }
         RosRobotMod.active=robot.getUuid();
         course.follow(robot);
-        s.sendFeedback(()->Text.literal("Уровень "+first+"/3. Пройдите подъём и спуск до золотой площадки."),false);
+        s.sendFeedback(()->Text.literal(course.line()?"Следуйте по левому краю чёрной полосы до золотого финиша.":"Уровень "+course.level+"/3. Пройдите подъём и спуск до золотой площадки."),false);
         return 1;
     }
 
@@ -151,8 +157,8 @@ final class Course {
         done=false;
         attempt++;
         BlockPos p=floor();
-        robot.startAt(p.getX()+4.5,p.getY()+1,p.getZ()+4.5);
-        robot.setCustomName(Text.literal("ROS Robot · "+level+"/3"));
+        robot.startAt(p.getX()+4.5,p.getY()+1,p.getZ()+(line()?8.05:4.5));
+        robot.setCustomName(Text.literal(line()?"ROS Robot · Линия":"ROS Robot · "+level+"/3"));
     }
 
     private void follow(RobotEntity robot){
@@ -160,7 +166,7 @@ final class Course {
         var player=robot.getServer().getPlayerManager().getPlayer(owner);
         if(player==null || player.getWorld()!=robot.getWorld() || player.squaredDistanceTo(robot)>10000)return;
         BlockPos p=floor();
-        player.teleport((ServerWorld)robot.getWorld(),p.getX()+3.4,p.getY()+1,p.getZ()+3.4,-90,15);
+        player.teleport((ServerWorld)robot.getWorld(),p.getX()+3.4,p.getY()+1,p.getZ()+(line()?5.5:3.4),-90,15);
     }
 
     boolean restart(RobotEntity robot){
@@ -174,6 +180,19 @@ final class Course {
         if(done || !robot.isOnGround())return;
         BlockPos p=legacy?origin:floor();
         double x=robot.getX()-p.getX(), y=robot.getY()-p.getY(), z=robot.getZ()-p.getZ();
+        if(line()){
+            if(Math.abs(y-1)>.15)return;
+            // Require successive gates near the stripe and a finish inside the gold zone.
+            int gate=7+4*progress;
+            if(gate<LineTrack.FINISH && x>=gate && x<gate+2
+                    && Math.abs(z-LineTrack.edge((int)x))<2.2)progress++;
+            if(progress==10 && x>=LineTrack.FINISH && x<LineTrack.FINISH+3 && Math.abs(z-8)<2.2){
+                done=true;
+                robot.halt();
+                robot.getServer().getPlayerManager().broadcast(Text.literal("Финиш! Трасса по линии пройдена."),false);
+            }
+            return;
+        }
         if(x<0 || z<0 || x>=WIDTH || z>=DEPTH)return;
         if(legacy){
             if(progress==0 && x>=3 && x<6 && z>=3 && z<6)progress=1;
