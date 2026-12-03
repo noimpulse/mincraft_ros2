@@ -56,13 +56,14 @@ public final class RosRobotMod implements ModInitializer {
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> {
             dispatcher.register(literal("rosrobot").requires(s -> s.hasPermissionLevel(2))
+                .then(literal("line").executes(ctx -> LineTrack.build(ctx.getSource())))
                 .then(literal("maze").executes(ctx -> Course.build(ctx.getSource(),1))
                     .then(net.minecraft.server.command.CommandManager.argument("level",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,3))
                         .executes(ctx -> Course.build(ctx.getSource(),ctx.getArgument("level",Integer.class)))))
                 .then(literal("restart").executes(ctx -> {
                     var robot=find(ctx.getSource().getServer());
                     if(robot==null || robot.course==null || !robot.course.restart(robot)){
-                        ctx.getSource().sendError(Text.literal("Выберите робота на трассе 2.2"));
+                        ctx.getSource().sendError(Text.literal("Выберите робота на учебной трассе"));
                         return 0;
                     }
                     ctx.getSource().sendFeedback(()->Text.literal("Повтор уровня "+robot.course.level()),false);
