@@ -179,6 +179,7 @@ public final class RobotEntity extends Entity {
         double cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll);
         double normal=-sp*ax+cp*az;
         j.add("accel",RosRobotMod.JSON.toJsonTree(new double[]{cp*ax+sp*az,cr*ay+sr*normal,-sr*ay+cr*normal}));
+        j.addProperty("course_type",course==null?"free":course.type());
         j.addProperty("course_level",course==null?0:course.level());
         j.addProperty("course_attempt",course==null?0:course.attempt());
         j.addProperty("course_complete",course!=null && course.finished());
