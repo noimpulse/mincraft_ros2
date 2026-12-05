@@ -1,7 +1,7 @@
 from setuptools import setup
 
 setup(
-    name='maze_school', version='2.2.0', packages=['maze_school'],
+    name='maze_school', version='2.3.0', packages=['maze_school'],
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/maze_school']),
         ('share/maze_school', ['package.xml']),
@@ -9,6 +9,7 @@ setup(
     ],
     entry_points={'console_scripts': [
         'navigate = maze_school.navigator:main',
+        'follow_line = maze_school.line:main',
         'sensors = maze_school.sensors:main',
     ]},
 )
