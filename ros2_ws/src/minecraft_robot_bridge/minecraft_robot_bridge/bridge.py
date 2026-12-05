@@ -13,6 +13,7 @@ from builtin_interfaces.msg import Time
 from geometry_msgs.msg import TransformStamped, Twist
 from sensor_msgs.msg import PointCloud2, Image, CameraInfo, CompressedImage
 from . import imaging
+from .monitor import Snapshot
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock as ClockMessage
 from sensor_msgs.msg import LaserScan, Imu, JointState, Range
@@ -60,6 +61,8 @@ class Bridge(Node):
         self.compressed_pub = self.create_publisher(CompressedImage, 'camera/image_raw/compressed', qos_profile_sensor_data)
         self.source_pub = self.create_publisher(String, 'camera/source', 1)
         self.info_pub = self.create_publisher(CameraInfo, 'camera/camera_info', qos_profile_sensor_data)
+        self.monitor = Snapshot(self.get_namespace())
+        self.type_pub = self.create_publisher(String, 'course/type', 1)
         self.level_pub = self.create_publisher(Int32, 'course/level', 1)
         self.course_pub = self.create_publisher(Int64MultiArray, 'course/state', 1)
         self.finish_pub = self.create_publisher(Bool, 'course/complete', 1)
@@ -174,6 +177,7 @@ class Bridge(Node):
         self.poll_stage = 'publish telemetry'
         self.poll_stage = 'telemetry_pub'
         self.telemetry_pub.publish(telemetry)
+        self.monitor.write(d, state)
         self.published_frames += 1
         self.poll_stage = 'publish sensors'
         status = String()
@@ -214,6 +218,7 @@ class Bridge(Node):
             except (ImportError, OSError, ValueError) as ex:
                 self.get_logger().warning('Camera: '+str(ex), throttle_duration_sec=5.)
         level = d.get('course_level', 0)
+        self.type_pub.publish(String(data=d.get('course_type','free')))
         self.level_pub.publish(Int32(data=level))
         self.course_pub.publish(Int64MultiArray(data=[
             level, d.get('course_attempt', 0), int(d.get('course_complete', False))]))
