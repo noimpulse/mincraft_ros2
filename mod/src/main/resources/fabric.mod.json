@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1, "id": "rosrobot", "version": "2.2.0",
+  "schemaVersion": 1, "id": "rosrobot", "version": "2.3.0",
   "name": "ROS 2 Robot", "description": "Four independent wheel motors and simulated ROS sensors",
   "accessWidener": "rosrobot.accesswidener",
   "environment": "*", "license": "MIT",
