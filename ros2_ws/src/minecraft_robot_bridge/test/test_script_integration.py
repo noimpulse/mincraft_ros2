@@ -36,7 +36,7 @@ class Bus:
         self.now=0.;self.subs=collections.defaultdict(list);self.queue=[];self.timers=[]
         self.transport=None;self.bridge=None;self.drop_first_command=True
         self.d=frame();self.d.update(protocol_features='lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics',
-            mod_version='2.2.0',line_darkness=2000)
+            mod_version='2.3.0',line_darkness=2000)
         self.sent=[];self.bumper=False;self.angles=[0.]*4
 
     def step(self):
@@ -71,6 +71,7 @@ class Bus:
         class Node:
             def __init__(self,name,namespace='',**kw):
                 self.namespace='/minecraft_robot' if name=='bridge' else namespace
+            def get_namespace(self):return self.namespace
             def topic(self,name):return name if name.startswith('/') else self.namespace+'/'+name
             def create_publisher(self,kind,name,qos):return Publisher(self.topic(name))
             def create_subscription(self,kind,name,callback,qos):
@@ -122,6 +123,7 @@ class ScriptIntegrationTests(unittest.TestCase):
         self.client=importlib.import_module('minecraft_robot_bridge.client')
         self.time=patch('time.monotonic',lambda:self.bus.now);self.time.start()
         self.transport=patch.object(bridge,'Transport',transport);self.transport.start()
+        monitor=patch.object(bridge,"Snapshot");monitor.start();self.addCleanup(monitor.stop)
         self.bridge=bridge.Bridge();self.robot=self.client.Robot().ready()
 
     def tearDown(self):
