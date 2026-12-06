@@ -14,7 +14,7 @@ PROGRAMS = DATA / 'programs'
 CACHE = DATA / 'cache'
 
 def load_settings():
-    defaults = dict(host='auto', port=8765, workspace=str(WORKSPACE))
+    defaults = dict(namespace='minecraft_robot', host='auto', port=8765, workspace=str(WORKSPACE))
     try:
         d = json.loads(CONFIG.read_text())
         defaults.update({k: d[k] for k in defaults if k in d})
@@ -26,6 +26,8 @@ def load_settings():
         defaults['port'] = 8765
     if not isinstance(defaults['workspace'], str) or not defaults['workspace'].strip():
         defaults['workspace'] = str(WORKSPACE)
+    if not isinstance(defaults['namespace'],str):
+        defaults['namespace']='minecraft_robot'
     return defaults
 
 def save_settings(d):
