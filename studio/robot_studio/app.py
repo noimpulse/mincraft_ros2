@@ -5,7 +5,7 @@ from pathlib import Path
 import queue
 import shlex
 import shutil
-import socket
+import re
 import sys
 import threading
 import tkinter as tk
@@ -20,15 +20,16 @@ if not bridge_source.is_dir():
     bridge_source = ROOT.parent / 'ros2_ws/src/minecraft_robot_bridge'
 sys.path.insert(0, str(bridge_source))
 from minecraft_robot_bridge.network import candidate_hosts
+from minecraft_robot_bridge.monitor import Snapshot
 
 class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title('Minecraft Robot Studio · 2.2.0')
-        self.geometry('1320x900')
-        self.minsize(1000, 720)
-        self.configure(bg='#111925')
+        self.title('Minecraft Robot Studio · 2.3.0')
+        self.geometry('1140x760')
+        self.minsize(990, 650)
+        self.configure(bg='#f3f4f6')
         self.settings = load_settings()
         self.events = queue.Queue(maxsize=2000)
         self.jobs = Jobs(lambda kind, data: self.post((kind, data)))
@@ -38,46 +39,34 @@ class App(tk.Tk):
         self.host = tk.StringVar(value=self.settings['host'])
         self.port = tk.IntVar(value=self.settings['port'])
         self.ws = tk.StringVar(value=self.settings['workspace'])
-        self.banner = tk.StringVar(value='Установите зависимости или запустите мост. Адрес: auto')
+        self.namespace = tk.StringVar(value=self.settings['namespace'])
+        self.monitor = Snapshot(self.namespace.get())
+        self.banner = tk.StringVar(value='Ожидание внешнего моста')
         self.imu_text = tk.StringVar(value='IMU: ожидание данных')
         self.metrics = tk.StringVar(value='Ожидание телеметрии')
         self.darkness_text = tk.StringVar(value='Темнота: — / 4095')
         style = ttk.Style(self)
         style.theme_use('clam')
         configure_style(style)
-        ttk.Label(self, text='◈  MINECRAFT ROBOT STUDIO  ·  2.2', font=('DejaVu Sans', 17, 'bold')).pack(anchor='w', padx=18, pady=(13, 5))
-        ttk.Label(self, textvariable=self.banner, wraplength=1180).pack(anchor='w', padx=18, pady=4)
-        self.main_panes = ttk.Panedwindow(self, orient='vertical')
-        self.main_panes.pack(fill='both', expand=True, padx=12, pady=8)
-        self.tabs = ttk.Notebook(self.main_panes)
-        self.main_panes.add(self.tabs, weight=3)
-        self.dashboard = self.tab('Робот')
-        self.installation = self.tab('Установка и диагностика')
-        self.editor = self.tab('Редактор')
-        self.lab = self.tab('ROS 2')
-        self.help = self.tab('Справка')
+        header = self.row(self)
+        ttk.Label(header, text='Robot Studio', font=('DejaVu Sans',16,'bold')).pack(side='left',padx=16,pady=9)
+        ttk.Label(header, textvariable=self.banner).pack(side='left',padx=12)
+        self.button(header,'Открыть RViz',self.rviz)
+        self.tabs = ttk.Notebook(self)
+        self.tabs.pack(fill='both', expand=True, padx=14, pady=8)
+        self.dashboard = self.tab('Телеметрия')
+        self.installation = self.tab('Подключение')
+        self.editor = self.tab('Файлы')
+        self.help = self.tab('API ROS 2')
         self.build_dashboard()
         self.build_installation()
         self.build_editor()
-        self.build_lab()
         manual = ROOT / 'docs/help.md'
         if not manual.is_file():
             manual = ROOT.parent / 'docs/help.md'
         HelpView(self.help, manual).pack(fill='both', expand=True)
-        terminal = ttk.Frame(self.main_panes)
-        self.main_panes.add(terminal, weight=2)
-        logbar = ttk.Frame(terminal)
-        logbar.pack(fill='x')
-        ttk.Label(logbar, text='Журнал процессов — высоту можно менять разделителем').pack(side='left')
-        ttk.Button(logbar, text='Открыть большим окном', command=self.open_log_window).pack(side='right')
-        output = ttk.Frame(terminal)
-        output.pack(fill='both', expand=True)
-        self.log = tk.Text(output, height=16, bg='#0c131d', fg='#dce9f5', insertbackground='#ffffff', font=('DejaVu Sans Mono', 11), wrap='word')
-        scroll = ttk.Scrollbar(output, orient='vertical', command=self.log.yview)
-        scroll.pack(side='right', fill='y')
-        self.log.configure(yscrollcommand=scroll.set, state='disabled')
-        self.log.pack(side='left', fill='both', expand=True)
-        self.after(100, lambda: self.main_panes.sashpos(0, max(300, self.main_panes.winfo_height() - 300)))
+        if not (self.workspace_path() / 'install/setup.bash').exists():
+            self.tabs.select(self.installation)
         self.bind_all('<Control-s>', lambda e: self.save_file())
         self.protocol('WM_DELETE_WINDOW', self.close)
         self.after(50, self.tick)
@@ -111,9 +100,6 @@ class App(tk.Tk):
         return f
 
     def build_dashboard(self):
-        bar = self.row(self.dashboard)
-        for text, fn in [('Запустить мост', self.start_bridge), ('Подключить панель', self.start_worker), ('RViz · 3D и камера', self.rviz), ('Остановить всё', self.stop_all)]:
-            self.button(bar, text, fn)
         body = ttk.Panedwindow(self.dashboard, orient='horizontal')
         body.pack(fill='both', expand=True)
         scan_panel = ttk.Frame(body)
@@ -122,7 +108,7 @@ class App(tk.Tk):
         self.canvas.pack(fill='both', expand=True)
         card = ttk.Frame(body, padding=16)
         body.add(card, weight=2)
-        ttk.Label(card, text='ДАТЧИКИ РОБОТА', font=('DejaVu Sans', 12, 'bold')).pack(anchor='w')
+        ttk.Label(card, text='Колёса и датчики', font=('DejaVu Sans', 12, 'bold')).pack(anchor='w')
         ttk.Label(card, textvariable=self.darkness_text, font=('DejaVu Sans Mono', 17, 'bold'), wraplength=410).pack(anchor='w', pady=(16, 10))
         ttk.Label(card, text='0 — светлее     ·     4095 — темнее').pack(anchor='w')
         self.wheel_table = ttk.Treeview(card, columns=('motor', 'count', 'speed'), show='headings', height=4, selectmode='none')
@@ -134,29 +120,59 @@ class App(tk.Tk):
         self.wheel_table.pack(fill='x', pady=16)
         ttk.Label(card, textvariable=self.metrics, wraplength=420).pack(anchor='w', pady=8)
         ttk.Label(card, textvariable=self.imu_text, wraplength=420).pack(anchor='w', pady=8)
-        ttk.Label(card, text='Управление — из вашей программы.\nЭнкодер измеряет вращение колеса, а не путь корпуса.', wraplength=420).pack(anchor='w', pady=(14, 0))
+        ttk.Label(card, text='Уровень и состояние моста отображаются в верхней строке.').pack(anchor='w',pady=12)
 
     def build_installation(self):
-        for title, var in [('Адрес Minecraft (auto — определить)', self.host), ('TCP порт', self.port), ('Рабочая папка ROS', self.ws)]:
-            f = self.row(self.installation)
-            ttk.Label(f, text=title, width=35).pack(side='left')
-            ttk.Entry(f, textvariable=var).pack(side='left', fill='x', expand=True)
-        bar = self.row(self.installation)
-        self.button(bar, 'Сохранить', self.persist)
-        self.button(bar, 'Диагностика', self.diagnose)
-        self.button(bar, 'Автоадрес', lambda: (self.host.set('auto'), self.persist(), self.diagnose()))
-        self.button(bar, 'Установить и настроить всё', lambda: self.setup(False))
-        self.button(bar, 'Восстановить apt и ROS', lambda: self.setup(True))
-        bar = self.row(self.installation)
-        self.button(bar, 'Пересобрать ROS-пакет', self.workspace)
-        self.button(bar, 'Установить мод в Minecraft', self.install_mod)
-        self.diagnostic = tk.Text(self.installation, bg='#111d2b', fg='#cbdfea', wrap='word', padx=12, pady=12)
-        self.diagnostic.pack(fill='both', expand=True, pady=10)
-        self.diagnostic.insert('1.0', 'Целевая система: Ubuntu 24.04, обычный Linux или WSL2.\nauto: сначала 127.0.0.1, затем Windows-шлюз WSL.\nНа вкладке «API робота» описаны методы Python, аргументы и датчики.\nУстановка потребует Интернет и пароль администратора через системное окно.\n')
+        panel = self.installation
+        for title, var in [('Адрес игры',self.host), ('Порт TCP',self.port),
+                           ('Пространство имён',self.namespace), ('Рабочая папка моста',self.ws)]:
+            row = self.row(panel)
+            ttk.Label(row,text=title,width=25).pack(side='left')
+            ttk.Entry(row,textvariable=var).pack(side='left',fill='x',expand=True)
+        bar = self.row(panel)
+        self.button(bar,'Сохранить',self.persist)
+        self.button(bar,'Установить ROS и мост',lambda:self.setup(False))
+        self.button(bar,'Обновить мост',self.workspace)
+        self.button(bar,'Установить мод',self.install_mod)
+        self.button(bar,'Проверить',self.diagnose)
+        self.button(bar,'Исправить установку',lambda:self.setup(True))
+        ttk.Label(panel,text='Команда для терминала Ubuntu',font=('DejaVu Sans',12,'bold')).pack(anchor='w',pady=(16,4))
+        ttk.Label(panel,text='После установки скопируйте команду в отдельный терминал. Для другой машины укажите локальный IP игры.').pack(anchor='w')
+        self.command = tk.Text(panel,height=4,wrap='word',font=('DejaVu Sans Mono',10),padx=10,pady=8,relief='solid',bd=1)
+        self.command.pack(fill='x',pady=6)
+        self.command.configure(state='disabled')
+        for var in (self.host,self.port,self.namespace,self.ws):
+            var.trace_add('write',self.render_command)
+        self.render_command()
+        bar = self.row(panel)
+        self.button(bar,'Копировать команду моста',self.copy_command)
+        self.button(bar,'Журнал отдельным окном',self.open_log_window)
+        self.log = tk.Text(panel,height=7,wrap='word',font=('DejaVu Sans Mono',10),padx=10,pady=8,state='disabled')
+        self.log.pack(fill='both',expand=True,pady=6)
+
+    def render_command(self,*args):
+        try:
+            ns = self.namespace.get().strip('/')
+            launch = shlex.join(['ros2','launch','minecraft_robot_bridge','robot.launch.py',
+                'host:='+(self.host.get().strip() or 'auto'), 'port:='+str(self.port.get()), 'namespace:='+ns])
+            setup = shlex.quote(str(self.workspace_path()/'robot_env.bash'))
+            command = 'source '+setup+' && '+launch
+        except tk.TclError:
+            command = 'Проверьте порт'
+        self.command.configure(state='normal')
+        self.command.delete('1.0','end')
+        self.command.insert('1.0',command)
+        self.command.configure(state='disabled')
+
+    def copy_command(self):
+        if self.persist():
+            self.clipboard_clear()
+            self.clipboard_append(self.command.get('1.0','end-1c'))
+            self.write_log('Команда скопирована. Вставьте её в терминал Ubuntu.')
 
     def build_editor(self):
         bar = self.row(self.editor)
-        for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True)), ('Запустить код', self.run_code), ('Стоп код', self.stop_code)]:
+        for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True))]:
             self.button(bar, title, fn)
         tools = self.row(self.editor)
         self.button(tools, 'Добавить src', self.open_sources)
@@ -174,7 +190,7 @@ class App(tk.Tk):
         pane.add(frame, weight=5)
         self.filename = tk.StringVar(value='Новый файл')
         ttk.Label(frame, textvariable=self.filename).pack(anchor='w')
-        self.code = tk.Text(frame, bg='#101c2a', fg='#dae8f5', insertbackground='#5ee8d1', undo=True, font=('DejaVu Sans Mono', 11), wrap='none')
+        self.code = tk.Text(frame, bg='#ffffff', fg='#202933', insertbackground='#164f83', undo=True, font=('DejaVu Sans Mono', 11), wrap='none')
         self.code.pack(fill='both', expand=True)
         self.code.bind('<<Modified>>', self.modified)
         self.add_folder('', PROGRAMS)
@@ -194,7 +210,6 @@ class App(tk.Tk):
         if not self.confirm_editor():
             return
         self.code.delete('1.0', 'end')
-        self.code.insert('1.0', (ROOT / 'templates/program.py').read_text(encoding='utf-8'))
         self.path = None
         self.filename.set('Новая программа.py')
         self.dirty = False
@@ -297,104 +312,6 @@ class App(tk.Tk):
         argv = ['code', path] if shutil.which('code') else ['xdg-open', path]
         self.jobs.start('external', argv)
 
-    def build_lab(self):
-        ttk.Label(self.lab, text='Рабочая область colcon', font=('DejaVu Sans', 14, 'bold')).pack(anchor='w')
-        ttk.Label(self.lab, textvariable=self.ws).pack(anchor='w')
-        bar = self.row(self.lab)
-        self.button(bar, 'Открыть src', self.open_sources)
-        self.button(bar, 'Создать Python-пакет', lambda: self.create_package('ament_python'))
-        self.button(bar, 'Создать C++ пакет', lambda: self.create_package('ament_cmake'))
-        self.button(bar, 'Собрать пакеты', self.build_packages)
-        bar = self.row(self.lab)
-        self.button(bar, 'Код лабиринтов', lambda: self.open_lesson('navigator.py'))
-        self.button(bar, 'Код датчиков', lambda: self.open_lesson('sensors.py'))
-        self.button(bar, 'Терминал ROS', lambda: self.launch_lab(['xterm','-e','bash','-i'], self.workspace_path()))
-        ttk.Label(self.lab, text='Каждая команда запускается отдельным процессом. Выберите строку в списке для остановки.').pack(anchor='w')
-        row = self.row(self.lab)
-        self.lessons = {
-            'Пройти все уровни': 'ros2 launch maze_school course.launch.py',
-            'Камера и 3D-лидар': 'ros2 run maze_school sensors --ros-args -r __ns:=/minecraft_robot',
-            **{f'Только уровень {i}': f'ros2 launch maze_school course.launch.py level:={i}'
-               for i in (1,2,3)},
-        }
-        self.lab_cmd = ttk.Combobox(row, width=70, values=[
-            *self.lessons,
-            'ros2 launch robot_lab lab.launch.py',
-            'ros2 param set /minecraft_robot/bridge camera_lossless true',
-            'ros2 param set /minecraft_robot/bridge camera_lossless false',
-            'ros2 node list', 'ros2 topic list -t', 'ros2 node info /minecraft_robot/bridge',
-            'ros2 topic hz /minecraft_robot/points', 'ros2 topic hz /minecraft_robot/camera/image_raw',
-            'ros2 run rqt_graph rqt_graph',
-            'ros2 run robot_lab encoder_trial --ros-args -r __ns:=/minecraft_robot'])
-        self.lab_cmd.current(0)
-        self.lab_cmd.pack(side='left', fill='x', expand=True)
-        self.button(row, 'Запустить', self.run_lab)
-        self.button(row, 'Остановить выбранное', self.stop_lab)
-        self.lab_jobs = ttk.Treeview(self.lab, show='tree', height=7)
-        self.lab_jobs.pack(fill='both', expand=True)
-        self.lab_id = 0
-
-    def create_package(self, kind):
-        name = simpledialog.askstring('ROS 2', 'Имя пакета, например my_robot')
-        if not name:
-            return
-        if not name.isascii() or not name[0].islower() or not name.replace('_','').isalnum() or name != name.lower():
-            messagebox.showerror('ROS 2', 'Используйте строчные латинские буквы, цифры и подчёркивания. Начните с буквы.')
-            return
-        src = self.workspace_path() / 'src'
-        src.mkdir(parents=True, exist_ok=True)
-        if (src/name).exists():
-            messagebox.showerror('ROS 2', 'Такая папка уже есть')
-            return
-        deps = ['rclpy'] if kind == 'ament_python' else ['rclcpp']
-        self.launch_lab(['ros2','pkg','create','--build-type',kind,'--node-name','controller',name,
-                         '--dependencies',*deps,'sensor_msgs','std_msgs','geometry_msgs'], src)
-
-    def build_packages(self):
-        if self.jobs.running('workspace') or self.jobs.running('colcon'):
-            return
-        if self.dirty and not self.save_file():
-            return
-        self.launch_lab(['colcon','build','--symlink-install'], self.workspace_path(), 'colcon')
-
-    def open_lesson(self, filename):
-        folder = self.workspace_path() / 'src/maze_school/maze_school'
-        if not (folder / filename).is_file():
-            messagebox.showinfo('ROS 2', 'Сначала запустите мост для установки учебного пакета.')
-            return
-        self.add_root(folder)
-        item = self.tree.focus()
-        self.expand_folder()
-        self.tree.item(item, open=True)
-        self.open_file(folder / filename)
-
-    def run_lab(self):
-        try:
-            selection = self.lab_cmd.get()
-            argv = shlex.split(self.lessons.get(selection, selection))
-            if not argv or argv[0] != 'ros2':
-                raise ValueError('Введите команду ros2, например ros2 node list')
-            if argv[:4] == ['ros2','launch','maze_school','course.launch.py']:
-                if self.dirty and not self.save_file():
-                    return
-                self.launch_lab(argv, self.workspace_path(), 'ros-course')
-            elif argv[:4] == ['ros2','run','maze_school','sensors']:
-                self.launch_lab(argv, self.workspace_path(), 'ros-sensors')
-            else:
-                self.launch_lab(argv, self.workspace_path())
-        except ValueError as ex:
-            messagebox.showerror('ROS 2', str(ex))
-
-    def launch_lab(self, argv, cwd, name=None):
-        self.lab_id += 1
-        name = name or f'ros-{self.lab_id}'
-        if self.jobs.start(name, ros_command(argv, self.workspace_path()), cwd=cwd):
-            self.lab_jobs.insert('', 'end', iid=name, text=name+'   '+shlex.join(argv))
-
-    def stop_lab(self):
-        for name in self.lab_jobs.selection():
-            self.jobs.stop(name)
-
     def add_folder(self, parent, path):
         item = self.tree.insert(parent, 'end', text=path.name or str(path), values=(str(path),))
         if path.is_dir():
@@ -420,26 +337,6 @@ class App(tk.Tk):
         if values and Path(values[0]).is_file():
             self.open_file(values[0])
 
-    def stop_code(self):
-        for name in ('code','ros-course','ros-sensors'):
-            self.jobs.stop(name)
-
-    def run_code(self):
-        if not self.save_file():
-            return
-        if self.path.parent == self.workspace_path() / 'src/maze_school/maze_school':
-            self.tabs.select(self.lab)
-            if self.path.stem in ('sensors','perception'):
-                self.lab_cmd.set('Камера и 3D-лидар')
-            elif self.path.stem.startswith('level_'):
-                self.lab_cmd.set('Только уровень '+self.path.stem.split('_')[-1])
-            else:
-                self.lab_cmd.set('Пройти все уровни')
-            self.run_lab()
-            return
-        argv = ['env', 'PYTHONUNBUFFERED=1', '/usr/bin/python3', str(self.path)]
-        self.jobs.start('code', ros_command(argv, self.ws.get()), cwd=self.path.parent)
-
     def persist(self):
         try:
             self.settings.update(host=self.host.get().strip() or 'auto', port=self.port.get(), workspace=self.ws.get())
@@ -448,72 +345,36 @@ class App(tk.Tk):
             self.settings['workspace'] = str(Path(self.settings['workspace']).expanduser().absolute())
             self.host.set(self.settings['host'])
             self.ws.set(self.settings['workspace'])
+            ns = self.namespace.get().strip('/')
+            if not all(re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', part) for part in ns.split('/')):
+                raise ValueError('Укажите имя вроде minecraft_robot или lab/robot1')
+            self.settings['namespace'] = ns
+            self.monitor = Snapshot(ns)
             save_settings(self.settings)
             return True
-        except (ValueError, tk.TclError) as ex:
+        except (OSError, ValueError, tk.TclError) as ex:
             messagebox.showerror('Настройки', str(ex))
             return False
 
-    def start_bridge(self):
-        if self.jobs.running('install'):
-            self.banner.set('Идёт установка ROS. Дождитесь завершения установки.')
-            return
-        if self.jobs.running('workspace'):
-            self.launch_after_build = True
-            self.banner.set('ROS-пакет собирается. После успешной сборки мост запустится автоматически.')
-            return
+    def rviz(self):
         if not self.persist():
             return
-        stamp = Path(self.ws.get()) / '.studio-version'
-        if not stamp.exists() or stamp.read_text().strip() != '2.2.0':
-            self.write_log('Обновление ROS-пакета до 2.2.0 перед запуском моста…')
-            self.launch_after_build = True
-            self.workspace()
-            return
-        p = self.jobs.start('bridge', ros_command(['ros2', 'launch', 'minecraft_robot_bridge', 'robot.launch.py', 'host:=' + self.host.get(), 'port:=' + str(self.port.get())], self.ws.get()))
-        if p:
-            self.after(1200, self.start_worker)
-
-    def start_worker(self):
-        if self.jobs.running('workspace'):
-            self.banner.set('Сначала дождитесь завершения сборки ROS-пакета.')
-            return
-        if not self.jobs.running('bridge'):
-            self.banner.set('Сначала запустите мост. При ошибке сборки смотрите журнал.')
-            return
-        if self.jobs.running('worker'):
-            return
-
-        def incoming(line):
-            try:
-                self.post(('state', json.loads(line)))
-            except ValueError:
-                self.post(('log', line.rstrip()))
-        self.jobs.start('worker', ros_command(['/usr/bin/python3', str(ROOT / 'robot_studio/ros_worker.py')], self.ws.get()), on_line=incoming)
-
-    def rviz(self):
-        self.jobs.start('rviz', ros_command(['ros2', 'run', 'rviz2', 'rviz2', '-d', str(ROOT / 'payload/robot.rviz'), '--ros-args', '-p', 'use_sim_time:=true'], self.ws.get()))
-
-    def topic(self, name):
-        self.jobs.stop('topic')
-        self.after(500, lambda: self.jobs.start('topic', ros_command(['ros2', 'topic', 'echo', '/minecraft_robot/' + name] + (['--qos-reliability', 'best_effort'] if name == 'scan' else []), self.ws.get())))
-
-    def stop_all(self):
-        self.launch_after_build = False
-        for name in list(self.jobs.processes):
-            if not (name.startswith('ros-') or name == 'colcon'):
-                continue
-            self.jobs.stop(name)
-        self.jobs.send('worker', {'op': 'quit'})
-        for name in ('code', 'topic', 'worker', 'bridge', 'rviz', 'workspace'):
-            self.jobs.stop(name)
+        ns = self.settings['namespace']
+        config = ROOT/'payload/robot.rviz'
+        if not config.exists():
+            config = bridge_source/'rviz/minecraft_robot.rviz'
+        args = ['rviz2','-d',str(config),'--ros-args','-p','use_sim_time:=true']
+        for topic in ('robot_description','points','camera/image_raw','lesson/gold_mask','scan'):
+            if ns != 'minecraft_robot':
+                args.extend(['-r',f'/minecraft_robot/{topic}:=/{ns}/{topic}'])
+        self.jobs.start('rviz',ros_command(args,self.ws.get()))
 
     def setup(self, repair):
         if self.jobs.running('install'):
             self.banner.set('Установка ROS уже выполняется.')
             return
-        self.stop_all()
-        self.persist()
+        if not self.persist():
+            return
 
         def run():
             CACHE.mkdir(parents=True, exist_ok=True)
@@ -536,26 +397,8 @@ class App(tk.Tk):
         if self.jobs.running('workspace'):
             self.banner.set('Сборка ROS-пакета уже выполняется. Подождите её завершения.')
             return
-        launch = getattr(self, 'launch_after_build', False)
-        self.stop_all()
-        self.launch_after_build = launch
-        p = self.jobs.start('workspace', ['bash', str(ROOT / 'scripts/setup_workspace.sh'), self.ws.get()])
-        if p:
-            self.banner.set('Сборка ROS-пакета… Ход выполнения — в журнале.')
-        else:
-            self.launch_after_build = False
-
-    def workspace_finished(self, code):
-        if self.jobs.running('workspace'):
-            return
-        launch = getattr(self, 'launch_after_build', False)
-        self.launch_after_build = False
-        if code == 0:
-            self.banner.set('ROS-пакет собран.')
-            if launch:
-                self.start_bridge()
-        else:
-            self.banner.set('Сборка ROS-пакета завершилась с ошибкой. Мост не запущен; подробности в журнале.')
+        if self.persist():
+            self.jobs.start('workspace',['bash',str(ROOT/'scripts/setup_workspace.sh'),self.ws.get()])
 
     def install_mod(self):
         jar = ROOT / 'payload/rosrobot-studio.jar'
@@ -606,25 +449,11 @@ class App(tk.Tk):
     def diagnose(self):
         if not self.persist():
             return
-        host = self.host.get()
-        port = self.port.get()
-        ws = self.ws.get()
-
-        def run():
-            lines = ['Ubuntu 24.04 требуется для автоматической установки.', 'ROS Jazzy: ' + ('OK' if Path('/opt/ros/jazzy/setup.bash').exists() else 'НЕ УСТАНОВЛЕН → Установить всё'), 'ROS пакет: ' + ('OK' if (Path(ws) / 'install/setup.bash').exists() else 'НЕ СОБРАН → Пересобрать ROS-пакет'), 'Графический сеанс: ' + ('OK' if os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY') else 'НЕТ DISPLAY / WAYLAND_DISPLAY'), 'Кандидаты адреса: ' + ', '.join(candidate_hosts(host))]
-            bridge = self.jobs.processes.get('bridge')
-            if bridge and bridge.poll() is None:
-                lines.append('Мост уже запущен: TCP-пробу пропускаем, мод принимает одного клиента.')
-            else:
-                for address in candidate_hosts(host):
-                    try:
-                        with socket.create_connection((address, port), timeout=0.8):
-                            lines.append(f'TCP {address}:{port}: OK')
-                    except OSError as ex:
-                        lines.append(f'TCP {address}:{port}: {ex}')
-            lines += ['Если порт недоступен: откройте мир, уберите паузу, проверьте bind=0.0.0.0 и Windows Firewall.', 'Исправление front_range включено. Не устанавливайте старые копии ROS-пакета поверх новой.']
-            self.post(('diagnostic', '\n'.join(lines)))
-        threading.Thread(target=run, daemon=True).start()
+        ws = self.workspace_path()
+        self.write_log('Возможные адреса игры — '+', '.join(candidate_hosts(self.host.get())))
+        for path in (Path('/opt/ros/jazzy/setup.bash'),ws/'robot_env.bash',ws/'install/setup.bash'):
+            self.write_log(('Найден ' if path.exists() else 'Отсутствует ')+str(path))
+        self.write_log('Есть свежие данные' if self.monitor.read() else 'Проверьте терминал моста, namespace и открытый мир.')
 
     @staticmethod
     def append_log(view, text):
@@ -662,7 +491,7 @@ class App(tk.Tk):
         if not state:
             return
         status = state.get('status', 'Ожидание робота')
-        self.banner.set('Робот подключён · измерения поступают · управление из программы' if status.startswith('connected:') else status)
+        self.banner.set('Подключено' if status.startswith('connected:') else status)
         if state.get('telemetry_fresh') is False:
             for index in range(4):
                 values = list(self.wheel_table.item(str(index), 'values'))
@@ -675,10 +504,12 @@ class App(tk.Tk):
         if status.startswith('connected:'):
             camera = {'minecraft':'рендер Minecraft', 'server_fallback':'резервный вид сервера'}.get(state.get('camera_source'), 'откройте RViz')
             level = state.get('course_level', 0)
-            finish = f' · Уровень {level}/3' if level else ''
+            finish = f' · Уровень {level}/3' if level else ' · Линия' if state.get('course_type')=='line' else ''
             if state.get('course_complete'):
                 finish += ' · Финиш!'
-            self.banner.set('Робот подключён · Камера — '+camera+finish)
+            if state.get('mod_version') != '2.3.0':
+                finish += ' · Обновите мод до 2.3.0'
+            self.banner.set('Подключено    Камера — '+camera+finish)
         counts = state.get('encoder_ticks', [])
         speeds = state.get('wheel_velocity', [])
         for index, (count, speed) in enumerate(zip(counts, speeds)):
@@ -711,7 +542,7 @@ class App(tk.Tk):
             y = cy - math.cos(a) * d * scale
             c.create_oval(x - 2, y - 2, x + 2, y + 2, fill='#ffa44b', outline='')
         c.create_polygon(cx, cy - 12, cx - 8, cy + 9, cx + 8, cy + 9, fill='#4de2ca')
-        c.create_text(12, 12, text='ЛИДАР · горизонтальный срез · 3D и камера в RViz · вперёд ↑', anchor='nw', fill='#b7cdda')
+        c.create_text(12, 12, text='Срез лидара     ↑ вперёд', anchor='nw', fill='#b7cdda')
 
     def tick(self):
         try:
@@ -719,27 +550,22 @@ class App(tk.Tk):
                 kind, data = self.events.get_nowait()
                 if kind == 'log':
                     self.write_log(data)
-                elif kind == 'state':
-                    self.on_state(data)
-                elif kind == 'diagnostic':
-                    self.diagnostic.delete('1.0', 'end')
-                    self.diagnostic.insert('1.0', data)
                 elif kind == 'workspace':
                     self.workspace()
-                elif kind == 'exit' and self.lab_jobs.exists(data[0]):
-                    self.lab_jobs.delete(data[0])
-                    self.refresh_tree()
                 elif kind == 'exit' and data[0] == 'workspace':
-                    self.workspace_finished(data[1])
+                    self.write_log('Откройте терминал и вставьте команду моста.' if data[1]==0 else 'Сборка завершилась с ошибкой.')
         except queue.Empty:
             pass
-        self.after(50, self.tick)
+        state = self.monitor.read()
+        if state is None:
+            state = dict(telemetry_fresh=False, status='Нет свежих данных. Проверьте подключения и терминал моста.')
+        self.on_state({'telemetry':state})
+        self.after(200,self.tick)
 
     def close(self):
         if not self.confirm_editor():
             return
         self.persist()
-        self.stop_all()
         self.jobs.close()
         self.destroy()
 
