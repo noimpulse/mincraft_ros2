@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class StudioUpdateTests(unittest.TestCase):
     def test_monitor_cannot_publish_commands(self):
-        tree=ast.parse((ROOT/'robot_studio/ros_worker.py').read_text(encoding='utf-8'))
+        tree=ast.parse((ROOT/'robot_studio/app.py').read_text(encoding='utf-8'))
         calls=[n.func.attr for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)]
         self.assertNotIn('create_publisher',calls)
 
@@ -18,7 +18,7 @@ class StudioUpdateTests(unittest.TestCase):
         tree=ast.parse((ROOT/'robot_studio/app.py').read_text(encoding='utf-8'))
         cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='App')
         names={n.name for n in cls.body if isinstance(n,ast.FunctionDef)}
-        self.assertFalse(names & {'key_down','key_up','apply_wheels','motion','pad_down','pad_up'})
+        self.assertFalse(names & {'key_down','key_up','apply_wheels','motion','pad_down','pad_up','start_bridge','start_worker','run_lab','run_code','build_examples'})
         dashboard=next(n for n in cls.body if isinstance(n,ast.FunctionDef) and n.name=='build_dashboard')
         widgets=[n.func.attr for n in ast.walk(dashboard) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)]
         self.assertFalse(set(widgets) & {'Entry','Spinbox','Scale','Combobox','Checkbutton'})
