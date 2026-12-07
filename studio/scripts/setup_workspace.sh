@@ -8,12 +8,8 @@ import pathlib,shutil,sys
 app,ws=map(pathlib.Path,sys.argv[1:])
 ws.mkdir(parents=True,exist_ok=True)
 source=app/'payload/ros2_ws/src'
+if not source.is_dir():source=app.parent/'ros2_ws/src'
 shutil.copytree(source/'minecraft_robot_bridge',ws/'src/minecraft_robot_bridge',dirs_exist_ok=True)
-# Students edit robot_lab. Never overwrite their copy on repair or upgrade.
-for name in ('robot_lab','maze_school'):
-    lab=ws/'src'/name
-    if (source/name).is_dir() and not lab.exists():
-        shutil.copytree(source/name,lab)
 PY
 # ROS setup scripts read optional unset variables; source them without nounset.
 set +u
@@ -24,9 +20,17 @@ if ! rosdep check --from-paths src/minecraft_robot_bridge --ignore-src --rosdist
     rosdep update --rosdistro jazzy
     rosdep check --from-paths src/minecraft_robot_bridge --ignore-src --rosdistro jazzy
 fi
-colcon build --symlink-install --packages-select minecraft_robot_bridge robot_lab maze_school
+colcon build --symlink-install --packages-select minecraft_robot_bridge
+cat > "$WS/robot_env.bash" <<'ENV'
+# Source from any directory in a Bash terminal.
+source /opt/ros/jazzy/setup.bash || return 1
+source "$(dirname -- "${BASH_SOURCE[0]}")/install/local_setup.bash" || return 1
+unset ROS_LOCALHOST_ONLY
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
+ENV
 python3 - "$WS" <<'PY'
 import pathlib,sys
-(pathlib.Path(sys.argv[1])/'.studio-version').write_text('2.2.0\n')
+(pathlib.Path(sys.argv[1])/'.studio-version').write_text('2.3.0\n')
 PY
 echo 'Workspace ready.'
