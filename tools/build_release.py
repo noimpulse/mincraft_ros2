@@ -49,15 +49,15 @@ def validate_jar(path):
 
 
 def prepare(stage, jar):
-    for name in ('robot_studio', 'scripts', 'templates'):
+    for name in ('robot_studio', 'scripts'):
         copy_clean(ROOT / 'studio' / name, stage / name)
     for name in ('run.sh', 'icon.svg'):
         shutil.copy2(ROOT / 'studio' / name, stage / name)
-    for name in ('help.md', 'physics.md', 'lab.md'):
+    for name in ('help.md', 'physics.md'):
         target = stage / 'docs' / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / 'docs' / name, target)
-    copy_clean(ROOT / 'ros2_ws' / 'src', stage / 'payload/ros2_ws/src')
+    copy_clean(ROOT / 'ros2_ws/src/minecraft_robot_bridge', stage / 'payload/ros2_ws/src/minecraft_robot_bridge')
     shutil.copy2(jar, stage / 'payload/rosrobot-studio.jar')
     shutil.copy2(ROOT / 'ros2_ws/src/minecraft_robot_bridge/rviz/minecraft_robot.rviz', stage / 'payload/robot.rviz')
     metadata = dict(version=VERSION, minecraft='1.20.1', fabric_loader='0.20.0', java=27,
@@ -103,6 +103,21 @@ def source_zip(output):
             archive.writestr(info, data)
 
 
+def standalone_zip(output, folder, packages):
+    """Build a normal colcon workspace that runs independently of the desktop app."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for name, source in [('build.sh','tools/standalone-build.sh'),
+                             ('env.bash','tools/standalone-env.bash'),
+                             ('README.md','docs/lab.md'), ('API.md','docs/help.md')]:
+            archive.writestr(folder+'/'+name, (ROOT/source).read_text(encoding='utf-8'))
+        for package in packages:
+            base = ROOT/'ros2_ws/src'/package
+            for path in source_files(base, tests=False):
+                name = folder+'/src/'+package+'/'+path.relative_to(base).as_posix()
+                archive.writestr(name, path.read_bytes().replace(b'\r\n', b'\n'))
+
+
 def build(output, jar=None, rebuild_mod=False, source_output=None):
     with tempfile.TemporaryDirectory(prefix='robot-studio-release-') as temporary:
         work = Path(temporary)
@@ -130,6 +145,11 @@ def build(output, jar=None, rebuild_mod=False, source_output=None):
     if source_output:
         source_zip(source_output)
         artifacts.append(source_output)
+    examples = output.parent / ('MinecraftRobotExamples-'+VERSION+'.zip')
+    bridge = output.parent / ('MinecraftRobotBridge-'+VERSION+'.zip')
+    standalone_zip(examples, 'robot_examples', ['maze_school','robot_lab'])
+    standalone_zip(bridge, 'robot_bridge', ['minecraft_robot_bridge'])
+    artifacts.extend([examples,bridge])
     lines = []
     for artifact in artifacts:
         digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
