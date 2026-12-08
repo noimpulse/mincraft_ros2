@@ -1,15 +1,13 @@
-"""Execute monitor and dashboard state handlers without ROS or a Tk display."""
 import ast
-import contextlib
-import io
-import json
-from pathlib import Path
-import queue
-import types
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
-
+sys.path.insert(0,str(ROOT.parent/'ros2_ws/src/minecraft_robot_bridge'))
+from minecraft_robot_bridge.monitor import Snapshot
 
 def load_methods(path, name, methods, scope):
     tree=ast.parse(path.read_text(encoding='utf-8'))
@@ -21,40 +19,21 @@ def load_methods(path, name, methods, scope):
 
 
 class FreshnessTests(unittest.TestCase):
-    def setUp(self):
-        self.now=10.
-        self.worker=load_methods(ROOT/'robot_studio/ros_worker.py','Worker',{'telemetry','tick'},
-            dict(json=json,time=types.SimpleNamespace(monotonic=lambda:self.now)))
-        self.worker.commands=queue.Queue()
-        self.worker.state={};self.worker.last_rx=0.;self.worker.progress=None
-        self.data=dict(robot='abc',dimension='world',tick=1,time=.05,scan=[1]*360,
-            encoder_ticks=[0]*4,wheel_velocity=[0]*4,line_darkness=123,
-            mod_version='2.2.0',headlights=False)
-
-    def receive(self):
-        self.worker.telemetry(types.SimpleNamespace(data=json.dumps(self.data)))
-
-    def state(self):
-        output=io.StringIO()
-        with contextlib.redirect_stdout(output):self.worker.tick()
-        return json.loads(output.getvalue())['telemetry']
-
-    def test_initial_state_is_not_fresh(self):
-        self.assertFalse(self.state()['telemetry_fresh'])
-
-    def test_old_scan_is_removed_and_same_snapshot_is_not_fresh(self):
-        self.receive();self.assertTrue(self.state()['telemetry_fresh'])
-        self.now+=1.2;self.receive()
-        state=self.state()
-        self.assertFalse(state['telemetry_fresh'])
-        for key in ('scan','encoder_ticks','wheel_velocity','line_darkness'):
-            self.assertNotIn(key,state)
-
-    def test_stationary_robot_with_advancing_tick_recovers(self):
-        self.receive();self.now+=2.
-        self.data['tick']+=1;self.data['time']+=.05
-        self.receive();self.assertTrue(self.state()['telemetry_fresh'])
-        self.assertEqual(self.state()['scan'],[1]*360)
+    def test_external_snapshot_expires_until_game_advances(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict('os.environ', XDG_RUNTIME_DIR=folder):
+            writer=Snapshot('/lab/one')
+            reader=Snapshot('lab/one')
+            self.assertIsNone(reader.read())
+            data=dict(robot='abc',tick=1,time=.05,scan=[1]*360)
+            with patch('time.monotonic',return_value=10.):
+                writer.write(data,'connected')
+                self.assertEqual(reader.read()['tick'],1)
+                self.assertIsNone(Snapshot('lab/two').read())
+            with patch('time.monotonic',return_value=12.):
+                writer.write(data,'connected')
+                self.assertIsNone(reader.read())
+                writer.write(dict(data,tick=2),'connected')
+                self.assertEqual(reader.read()['tick'],2)
 
     def test_dashboard_clears_old_values_when_monitor_marks_stale(self):
         app=load_methods(ROOT/'robot_studio/app.py','App',{'on_state'}, {})
