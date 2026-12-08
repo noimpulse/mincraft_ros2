@@ -71,13 +71,16 @@ class WorkspaceScriptTests(unittest.TestCase):
         result=self.run_script()
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('Workspace ready.',result.stdout)
-        self.assertEqual((self.ws/'.studio-version').read_text().strip(),'2.2.0')
+        self.assertEqual((self.ws/'.studio-version').read_text().strip(),'2.3.0')
         events=self.events()
         self.assertEqual([event[:2] for event in events],[['rosdep','check'],['colcon','build']])
 
     def test_repair_preserves_student_package(self):
         self.assertEqual(self.run_script().returncode,0)
+        self.assertFalse((self.ws/'src/robot_lab').exists())
+        self.assertTrue((self.ws/'robot_env.bash').is_file())
         mine=self.ws/'src/robot_lab/student.py'
+        mine.parent.mkdir()
         mine.write_text('my work')
         self.assertEqual(self.run_script().returncode,0)
         self.assertEqual(mine.read_text(),'my work')
