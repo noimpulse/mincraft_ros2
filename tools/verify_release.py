@@ -29,11 +29,11 @@ def verify(path):
             assert not set(name.parts) & {'tools', 'tests', 'test', '.gradle', '__pycache__'}, 'Developer debris in runtime'
             files[str(name)] = archive.extractfile(member).read()
     metadata = json.loads(files['release.json'])
-    assert metadata['version'] == '2.2.0'
+    assert metadata['version'] == '2.3.0'
     assert metadata['motor_interface'] == 'encoder_velocity' and metadata['darkness_adc'] == [0, 4095]
     assert not any(name.startswith('examples/') for name in files)
-    for module in ('navigator','steering','level_1','level_2','level_3','sensors','perception'):
-        assert 'payload/ros2_ws/src/maze_school/maze_school/'+module+'.py' in files
+    assert not any('/maze_school/' in name or '/robot_lab/' in name for name in files)
+    assert 'robot_studio/ros_worker.py' not in files
     assert files['docs/help.md'].decode().count('\n## ') >= 14
     app = ast.parse(files['robot_studio/app.py'].decode())
     cls = next(node for node in app.body if isinstance(node, ast.ClassDef) and node.name == 'App')
@@ -48,8 +48,6 @@ def verify(path):
     urdf = ET.fromstring(files['payload/ros2_ws/src/minecraft_robot_bridge/urdf/robot.urdf'])
     assert len([link for link in urdf.findall('link') if link.attrib['name'].startswith('line_')]) == 1
     assert {'camera_optical_frame','laser_link'} <= {link.attrib['name'] for link in urdf.findall('link')}
-    for name in ('launch/lab.launch.py','robot_lab/observe.py','robot_lab/encoder_trial.py','resource/robot_lab'):
-        assert 'payload/ros2_ws/src/robot_lab/'+name in files
     with zipfile.ZipFile(io.BytesIO(files['payload/rosrobot-studio.jar'])) as jar:
         assert jar.read('rosrobot.accesswidener').startswith(b'accessWidener v2 intermediary')
         for cls in ('GameCamera','CameraLink','Perception','Course','RampBlock','RampModel'):
