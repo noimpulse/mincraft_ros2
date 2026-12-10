@@ -1,6 +1,7 @@
 """Desktop infrastructure: quoted commands, process groups, durable settings."""
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import signal
@@ -35,6 +36,27 @@ def save_settings(d):
     temp = CONFIG.with_suffix('.tmp')
     temp.write_text(json.dumps(d, indent=2))
     temp.replace(CONFIG)
+
+def namespace_name(value):
+    name = value.strip().strip('/')
+    if not all(re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', part) for part in name.split('/')):
+        raise ValueError('Укажите имя вроде minecraft_robot или lab/robot1')
+    return name
+
+
+def bridge_command(settings):
+    ns = namespace_name(settings['namespace'])
+    env = Path(settings['workspace']) / 'robot_env.bash'
+    launch = ['ros2', 'launch', 'minecraft_robot_bridge', 'robot.launch.py',
+              'host:=' + settings['host'], 'port:=' + str(settings['port']), 'namespace:=' + ns]
+    return ['bash', '-c', 'set +u; source ' + shlex.quote(str(env)) + ' && exec ' + shlex.join(launch)]
+
+
+def terminal_env(workspace, namespace):
+    env = shlex.quote(str(Path(workspace) / 'robot_env.bash'))
+    domain = shlex.quote(os.environ.get('ROS_DOMAIN_ID', '0') or '0')
+    return f'source {env} && export ROS_DOMAIN_ID={domain} ROBOT_NS=/{namespace_name(namespace)}'
+
 
 def ros_command(argv, workspace):
     setup = Path(workspace) / 'install/setup.bash'
