@@ -5,14 +5,13 @@ from pathlib import Path
 import queue
 import shlex
 import shutil
-import re
 import sys
 import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import urllib.request
 import zipfile
-from .core import ROOT, PROGRAMS, CACHE, Jobs, load_settings, save_settings, ros_command
+from .core import ROOT, PROGRAMS, CACHE, Jobs, load_settings, save_settings, ros_command, namespace_name, bridge_command, terminal_env
 from .theme import configure_style
 from .help_view import HelpView
 bridge_source = ROOT / 'payload/ros2_ws/src/minecraft_robot_bridge'
@@ -41,7 +40,7 @@ class App(tk.Tk):
         self.ws = tk.StringVar(value=self.settings['workspace'])
         self.namespace = tk.StringVar(value=self.settings['namespace'])
         self.monitor = Snapshot(self.namespace.get())
-        self.banner = tk.StringVar(value='Ожидание внешнего моста')
+        self.banner = tk.StringVar(value='Ожидание моста')
         self.imu_text = tk.StringVar(value='IMU: ожидание данных')
         self.metrics = tk.StringVar(value='Ожидание телеметрии')
         self.darkness_text = tk.StringVar(value='Темнота: — / 4095')
@@ -124,11 +123,14 @@ class App(tk.Tk):
 
     def build_installation(self):
         panel = self.installation
+        self.connection_fields = []
         for title, var in [('Адрес игры',self.host), ('Порт TCP',self.port),
                            ('Пространство имён',self.namespace), ('Рабочая папка моста',self.ws)]:
             row = self.row(panel)
             ttk.Label(row,text=title,width=25).pack(side='left')
-            ttk.Entry(row,textvariable=var).pack(side='left',fill='x',expand=True)
+            field = ttk.Entry(row,textvariable=var)
+            field.pack(side='left',fill='x',expand=True)
+            self.connection_fields.append(field)
         bar = self.row(panel)
         self.button(bar,'Сохранить',self.persist)
         self.button(bar,'Установить ROS и мост',lambda:self.setup(False))
@@ -136,39 +138,73 @@ class App(tk.Tk):
         self.button(bar,'Установить мод',self.install_mod)
         self.button(bar,'Проверить',self.diagnose)
         self.button(bar,'Исправить установку',lambda:self.setup(True))
-        ttk.Label(panel,text='Команда для терминала Ubuntu',font=('DejaVu Sans',12,'bold')).pack(anchor='w',pady=(16,4))
-        ttk.Label(panel,text='После установки скопируйте команду в отдельный терминал. Для другой машины укажите локальный IP игры.').pack(anchor='w')
-        self.command = tk.Text(panel,height=4,wrap='word',font=('DejaVu Sans Mono',10),padx=10,pady=8,relief='solid',bd=1)
-        self.command.pack(fill='x',pady=6)
-        self.command.configure(state='disabled')
-        for var in (self.host,self.port,self.namespace,self.ws):
+        bar = self.row(panel)
+        self.start_button = self.button(bar, 'Запустить мост', self.start_bridge)
+        self.stop_button = self.button(bar, 'Остановить мост', self.stop_bridge)
+        self.bridge_state = ttk.Label(bar, text='Мост в Studio остановлен')
+        self.bridge_state.pack(side='left', padx=12)
+        self.stop_button.state(['disabled'])
+        ttk.Label(panel, text='Для терминала Ubuntu', font=('DejaVu Sans',12,'bold')).pack(anchor='w',pady=(8,4))
+        ttk.Label(panel, text='Вставьте первую строку в терминал. Вторую добавьте к команде запуска своей ноды.').pack(anchor='w')
+        self.command = tk.Text(panel,height=3,wrap='word',font=('DejaVu Sans Mono',10),padx=10,pady=6,relief='solid',bd=1)
+        self.command.pack(fill='x',pady=4)
+        for var in (self.namespace,self.ws):
             var.trace_add('write',self.render_command)
         self.render_command()
         bar = self.row(panel)
-        self.button(bar,'Копировать команду моста',self.copy_command)
+        self.button(bar,'Копировать окружение',lambda:self.copy_command(0))
+        self.button(bar,'Копировать аргументы ROS',lambda:self.copy_command(1))
         self.button(bar,'Журнал отдельным окном',self.open_log_window)
         self.log = tk.Text(panel,height=7,wrap='word',font=('DejaVu Sans Mono',10),padx=10,pady=8,state='disabled')
         self.log.pack(fill='both',expand=True,pady=6)
 
     def render_command(self,*args):
         try:
-            ns = self.namespace.get().strip('/')
-            launch = shlex.join(['ros2','launch','minecraft_robot_bridge','robot.launch.py',
-                'host:='+(self.host.get().strip() or 'auto'), 'port:='+str(self.port.get()), 'namespace:='+ns])
-            setup = shlex.quote(str(self.workspace_path()/'robot_env.bash'))
-            command = 'source '+setup+' && '+launch
-        except tk.TclError:
-            command = 'Проверьте порт'
+            ns = namespace_name(self.namespace.get())
+            self.shell_lines = [terminal_env(self.workspace_path(),ns), '--ros-args -r __ns:=/'+ns]
+            command = chr(10).join(self.shell_lines)
+        except (ValueError, RuntimeError) as error:
+            command = str(error)
         self.command.configure(state='normal')
         self.command.delete('1.0','end')
         self.command.insert('1.0',command)
         self.command.configure(state='disabled')
 
-    def copy_command(self):
+    def copy_command(self,index):
         if self.persist():
             self.clipboard_clear()
-            self.clipboard_append(self.command.get('1.0','end-1c'))
-            self.write_log('Команда скопирована. Вставьте её в терминал Ubuntu.')
+            self.clipboard_append(self.shell_lines[index])
+            self.write_log('Окружение скопировано.' if index == 0 else 'Аргументы ROS скопированы.')
+
+    def bridge_controls(self, running):
+        for field in self.connection_fields:
+            field.state(['disabled' if running else '!disabled'])
+        self.start_button.state(['disabled' if running else '!disabled'])
+        self.stop_button.state(['!disabled' if running else 'disabled'])
+        label = 'Мост в Studio остановлен'
+        if running:
+            label = 'Мост запущен    /' + self.settings['namespace']
+        self.bridge_state.configure(text=label)
+
+    def start_bridge(self):
+        if self.jobs.running('bridge') or not self.persist():
+            return
+        if self.jobs.running('install') or self.jobs.running('workspace'):
+            self.write_log('Дождитесь окончания установки и сборки моста.')
+            return
+        if not (self.workspace_path()/'robot_env.bash').is_file():
+            self.write_log('Сначала нажмите «Установить ROS и мост» или «Обновить мост».')
+            return
+        if self.monitor.read() is not None:
+            self.write_log('В этом пространстве уже есть свежие данные. Остановите другой мост перед запуском.')
+            return
+        if self.jobs.start('bridge',bridge_command(self.settings)) is not None:
+            self.bridge_controls(True)
+
+    def stop_bridge(self):
+        self.stop_button.state(['disabled'])
+        self.bridge_state.configure(text='Остановка моста…')
+        self.jobs.stop('bridge')
 
     def build_editor(self):
         bar = self.row(self.editor)
@@ -345,9 +381,8 @@ class App(tk.Tk):
             self.settings['workspace'] = str(Path(self.settings['workspace']).expanduser().absolute())
             self.host.set(self.settings['host'])
             self.ws.set(self.settings['workspace'])
-            ns = self.namespace.get().strip('/')
-            if not all(re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', part) for part in ns.split('/')):
-                raise ValueError('Укажите имя вроде minecraft_robot или lab/robot1')
+            ns = namespace_name(self.namespace.get())
+            self.namespace.set(ns)
             self.settings['namespace'] = ns
             self.monitor = Snapshot(ns)
             save_settings(self.settings)
@@ -370,6 +405,9 @@ class App(tk.Tk):
         self.jobs.start('rviz',ros_command(args,self.ws.get()))
 
     def setup(self, repair):
+        if self.jobs.running('bridge'):
+            self.write_log('Остановите мост перед обновлением.')
+            return
         if self.jobs.running('install'):
             self.banner.set('Установка ROS уже выполняется.')
             return
@@ -391,6 +429,9 @@ class App(tk.Tk):
         threading.Thread(target=run, daemon=True).start()
 
     def workspace(self):
+        if self.jobs.running('bridge'):
+            self.write_log('Остановите мост перед обновлением.')
+            return
         if self.jobs.running('install'):
             self.banner.set('Дождитесь завершения установки ROS перед сборкой.')
             return
@@ -552,18 +593,23 @@ class App(tk.Tk):
                     self.write_log(data)
                 elif kind == 'workspace':
                     self.workspace()
+                elif kind == 'exit' and data[0] == 'bridge' and not self.jobs.running('bridge'):
+                    self.bridge_controls(False)
                 elif kind == 'exit' and data[0] == 'workspace':
-                    self.write_log('Откройте терминал и вставьте команду моста.' if data[1]==0 else 'Сборка завершилась с ошибкой.')
+                    self.write_log('Нажмите «Запустить мост».' if data[1]==0 else 'Сборка завершилась с ошибкой.')
         except queue.Empty:
             pass
         state = self.monitor.read()
         if state is None:
-            state = dict(telemetry_fresh=False, status='Нет свежих данных. Проверьте подключения и терминал моста.')
+            state = dict(telemetry_fresh=False, status='Нет свежих данных. Проверьте мост на вкладке «Подключение».')
         self.on_state({'telemetry':state})
         self.after(200,self.tick)
 
     def close(self):
         if not self.confirm_editor():
+            return
+        if self.jobs.running('bridge') and not messagebox.askyesno(
+                'Закрыть Studio?', 'Мост остановится. Программы в терминале потеряют связь с роботом. Продолжить?'):
             return
         self.persist()
         self.jobs.close()
