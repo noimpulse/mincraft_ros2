@@ -9,6 +9,18 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from robot_studio import core
 
 class DesktopCoreTests(unittest.TestCase):
+    def test_bridge_and_terminal_share_nested_namespace(self):
+        cfg = dict(workspace='robot folder', host='192.168.1.15', port=8765, namespace='/lab/one/')
+        command = core.bridge_command(cfg)
+        self.assertIn('exec ros2 launch minecraft_robot_bridge robot.launch.py', command[2])
+        self.assertIn('host:=192.168.1.15 port:=8765 namespace:=lab/one', command[2])
+        self.assertIn('ROBOT_NS=/lab/one', core.terminal_env(cfg['workspace'],cfg['namespace']))
+
+    def test_invalid_namespace_is_rejected(self):
+        for ns in ('/', 'a//b', '1robot', 'a;b', 'two words'):
+            with self.assertRaises(ValueError):
+                core.namespace_name(ns)
+
     def test_all_studio_ros_processes_share_local_udp_discovery(self):
         command=core.ros_command(['ros2','node','list'],Path('/tmp/empty-workspace'))[2]
         self.assertIn('ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST',command)
