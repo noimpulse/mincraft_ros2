@@ -2,6 +2,8 @@ package dev.rosrobot;
 
 /** One reflectance sensor's raw 12-bit darkness reading: white=0, black=4095. */
 public final class Reflectance {
+    // Optical aperture in the robot frame, on the longitudinal centreline.
+    static final float FORWARD = .70f, HEIGHT = .13f;
     private Reflectance() {}
     private static double linear(int channel) {
         double s=channel/255.0;
