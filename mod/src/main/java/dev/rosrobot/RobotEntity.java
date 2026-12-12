@@ -203,7 +203,7 @@ public final class RobotEntity extends Entity {
         j.add("front_range",front==null ? JsonNull.INSTANCE : new JsonPrimitive(front));
         j.addProperty("bumper",bumper);
         j.addProperty("headlights",headlights());
-        j.addProperty("mod_version","2.0.0");
+        j.addProperty("mod_version",RosRobotMod.VERSION);
         j.addProperty("protocol_features","lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics,xyz,rgb,course");
         Integer darkness=sensors.darkness();
         j.add("line_darkness",darkness==null?JsonNull.INSTANCE:new JsonPrimitive(darkness));
