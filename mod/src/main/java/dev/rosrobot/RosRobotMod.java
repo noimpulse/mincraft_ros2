@@ -29,6 +29,8 @@ public final class RosRobotMod implements ModInitializer {
             .trackedUpdateRate(1).build());
     public static BridgeServer bridge;
     public static UUID active;
+    static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance()
+        .getModContainer("rosrobot").orElseThrow().getMetadata().getVersion().getFriendlyString();
     public static long ticks;
 
     @Override public void onInitialize() {
