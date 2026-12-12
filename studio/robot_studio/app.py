@@ -405,6 +405,9 @@ class App(tk.Tk):
         self.jobs.start('rviz',ros_command(args,self.ws.get()))
 
     def setup(self, repair):
+        if self.jobs.running('bridge'):
+            self.write_log('Остановите мост перед обновлением.')
+            return
         if self.jobs.running('install'):
             self.banner.set('Установка ROS уже выполняется.')
             return
@@ -426,6 +429,9 @@ class App(tk.Tk):
         threading.Thread(target=run, daemon=True).start()
 
     def workspace(self):
+        if self.jobs.running('bridge'):
+            self.write_log('Остановите мост перед обновлением.')
+            return
         if self.jobs.running('install'):
             self.banner.set('Дождитесь завершения установки ROS перед сборкой.')
             return
@@ -601,6 +607,9 @@ class App(tk.Tk):
 
     def close(self):
         if not self.confirm_editor():
+            return
+        if self.jobs.running('bridge') and not messagebox.askyesno(
+                'Закрыть Studio?', 'Мост остановится. Программы в терминале потеряют связь с роботом. Продолжить?'):
             return
         self.persist()
         self.jobs.close()
