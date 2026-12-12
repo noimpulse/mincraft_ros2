@@ -27,7 +27,9 @@ final class Perception {
         base=robot.getPos().add(0,offset,0);
     }
     private Vec3d vector(double x,double y,double z) {
-        return forward.multiply(x).add(left.multiply(y)).add(up.multiply(z));
+        return new Vec3d(forward.x*x + left.x*y + up.x*z,
+                         forward.y*x + left.y*y + up.y*z,
+                         forward.z*x + left.z*y + up.z*z);
     }
     private BlockHitResult cast(Vec3d start,Vec3d end) {
         return robot.getWorld().raycast(new RaycastContext(start,end,RaycastContext.ShapeType.COLLIDER,
@@ -42,7 +44,7 @@ final class Perception {
     }
     Double front(){return range(base.add(vector(.66,0,.40)),forward,4);}
     Integer darkness() {
-        Vec3d origin=base.add(vector(.30,0,.15));
+        Vec3d origin=base.add(vector(Reflectance.FORWARD,0,Reflectance.HEIGHT));
         var hit=cast(origin,origin.subtract(up.multiply(.8)));
         if(hit.getType()==HitResult.Type.MISS)return null;
         var world=robot.getWorld();
@@ -51,16 +53,15 @@ final class Perception {
     }
     void lidar(JsonObject frame) {
         Vec3d start=base.add(vector(-.14,0,.84));
-        Double[] scan=new Double[360];
-        ByteBuffer points=ByteBuffer.allocate(9*360*12).order(ByteOrder.LITTLE_ENDIAN);
-        for(int ring=-4;ring<=4;ring++) {
-            double e=Math.toRadians(5*ring), z=Math.sin(e);
-            for(int i=0;i<360;i++) {
-                double a=Math.toRadians(i-180),x=Math.cos(e)*Math.cos(a),y=Math.cos(e)*Math.sin(a);
-                Double d=range(start,vector(x,y,z),16);
-                if(ring==0)scan[i]=d;
-                if(d!=null)points.putFloat((float)(x*d)).putFloat((float)(y*d)).putFloat((float)(z*d));
-            }
+        Double[] scan=new Double[Lidar.COLUMNS];
+        for (int i=0; i<scan.length; i++) {
+            Vec3d dir = Lidar.HORIZONTAL[i];
+            scan[i] = range(start, vector(dir.x,dir.y,0), 16);
+        }
+        ByteBuffer points=ByteBuffer.allocate(Lidar.BEAMS*12).order(ByteOrder.LITTLE_ENDIAN);
+        for (Vec3d dir : Lidar.VOLUME) {
+            Double d = range(start, vector(dir.x,dir.y,dir.z), 16);
+            if (d != null) points.putFloat((float)(dir.x*d)).putFloat((float)(dir.y*d)).putFloat((float)(dir.z*d));
         }
         frame.add("scan",RosRobotMod.JSON.toJsonTree(scan));
         frame.addProperty("xyz",Base64.getEncoder().encodeToString(Arrays.copyOf(points.array(),points.position())));
