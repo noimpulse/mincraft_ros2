@@ -2,7 +2,7 @@
 
 ## Подключение
 
-В открытом мире Minecraft введите `/rosrobot spawn` или `/rosrobot line`. Скопируйте команду моста на вкладке «Подключение» и выполните её в терминале Ubuntu. Мост публикует данные игры в ROS 2.
+В открытом мире Minecraft введите `/rosrobot spawn` или `/rosrobot line`. В Studio запустите мост на вкладке «Подключение» и оставьте окно открытым. Мост публикует данные игры в ROS 2.
 
 ## Рабочая область
 
@@ -20,7 +20,7 @@ ros2 topic list -t
 
 ## Мост и адрес Minecraft
 
-Команда для первого терминала после подключения окружения
+Для запуска моста без Studio подключите окружение пакета minecraft_robot_bridge и выполните команду
 
 ```bash
 ros2 launch minecraft_robot_bridge robot.launch.py host:=auto port:=8765 namespace:=minecraft_robot
