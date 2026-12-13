@@ -3,22 +3,44 @@ from array import array
 import base64
 import io
 import math
+import struct
 
 WIDTH, HEIGHT = 128, 72
 FOCAL = WIDTH / 2.0
 
 
 def decode(field, value):
+    if field == 'xyz':
+        if not isinstance(value, str):
+            raise ValueError('xyz: ожидалась строка Base64')
+        try:
+            raw = base64.b64decode(value, validate=True)
+        except ValueError as ex:
+            raise ValueError('xyz: неверная кодировка Base64') from ex
+        if len(raw) % 12 or len(raw) > 8192*12:
+            raise ValueError(f'xyz: получено {len(raw)} байт, ожидается от 0 до 98304 байт '
+                             'и по 12 байт на точку')
+        return raw
     if not isinstance(value, str):
         raise ValueError(field)
     raw = base64.b64decode(value, validate=True)
-    if field == 'xyz' and len(raw) <= 9*360*12 and len(raw) % 12 == 0:
-        return raw
     if field == 'rgb' and len(raw) == WIDTH*HEIGHT*3:
         return raw
     if field in ('jpeg','png') and 0 < len(raw) <= 8*1024*1024:
         return raw
     raise ValueError('invalid sensor payload: '+field)
+
+
+def preview_points(data, limit=2048):
+    """Keep a small local preview. The ROS publisher gets the original XYZ buffer."""
+    count = len(data) // 12
+    step = max(1, (count + limit - 1) // limit)
+    samples = []
+    for offset in range(0, len(data), 12 * step):
+        point = struct.unpack_from('<fff', data, offset)
+        if all(math.isfinite(v) and abs(v) <= 16 for v in point):
+            samples.append(tuple(round(v, 2) for v in point))
+    return samples
 
 
 def point_cloud(stamp, data):
