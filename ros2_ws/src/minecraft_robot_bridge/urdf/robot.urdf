@@ -161,8 +161,13 @@
     <child link="front_range_link" />
     <origin xyz="0.66 0 0.40" />
   </joint>
-  <link name="line_sensor_link"><visual><geometry><box size="0.1 0.08 0.06"/></geometry><material name="line_sensor"><color rgba="0.8 0.15 0.3 1"/></material></visual></link>
-  <joint name="line_sensor_joint" type="fixed"><parent link="base_link"/><child link="line_sensor_link"/><origin xyz="0.30 0 0.15"/></joint>
+  <link name="line_sensor_link">
+    <visual name="bracket"><origin xyz="-0.055 0 0.09"/><geometry><box size="0.19 0.055 0.045"/></geometry><material name="bracket_gray"><color rgba="0.52 0.59 0.64 1"/></material></visual>
+    <visual name="housing"><origin xyz="0 0 0.05"/><geometry><box size="0.13 0.16 0.08"/></geometry><material name="sensor_amber"><color rgba="0.96 0.67 0.22 1"/></material></visual>
+    <visual name="base"><origin xyz="0 0 0.014"/><geometry><box size="0.11 0.14 0.022"/></geometry><material name="optics_black"><color rgba="0.09 0.13 0.20 1"/></material></visual>
+    <visual name="lens"><origin xyz="0 0 0.003"/><geometry><box size="0.045 0.045 0.006"/></geometry><material name="optics_red"><color rgba="0.93 0.21 0.36 1"/></material></visual>
+  </link>
+  <joint name="line_sensor_joint" type="fixed"><parent link="base_link"/><child link="line_sensor_link"/><origin xyz="0.70 0 0.13"/></joint>
   <link name="camera_link">
     <visual><origin xyz="-0.07 0 -0.04"/><geometry><box size="0.13 0.19 0.16"/></geometry></visual>
   </link>
