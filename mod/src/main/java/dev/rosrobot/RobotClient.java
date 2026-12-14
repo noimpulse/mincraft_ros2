@@ -91,8 +91,11 @@ public final class RobotClient implements ClientModInitializer {
             box(m,v,light,0x192331,.40f,.60f,0,.13f,.16f,.19f);
             box(m,v,light,0x419ee5,.468f,.64f,0,.01f,.08f,.08f);
             box(m,v,light,0x090f17,.476f,.64f,0,.01f,.045f,.045f);
-            box(m,v,light,0x101820,.30f,.15f,0,.10f,.06f,.08f);
-            box(m,v,15728880,0xe34358,.30f,.115f,0,.04f,.01f,.04f);
+            float sensorX = Reflectance.FORWARD, aperture = Reflectance.HEIGHT;
+            box(m,v,light,0x8497a4,sensorX-.055f,aperture+.09f,0,.19f,.045f,.055f);
+            box(m,v,light,0xf5aa39,sensorX,aperture+.05f,0,.13f,.08f,.16f);
+            box(m,v,light,0x172232,sensorX,aperture+.014f,0,.11f,.022f,.14f);
+            box(m,v,15728880,0xee365c,sensorX,aperture+.003f,0,.045f,.006f,.045f);
             box(m,v,light,0x287d88,-.03f,.45f,0,.82f,.18f,.60f);
             box(m,v,light,0x4ce1cf,0,.55f,0,.76f,.025f,.52f);
             box(m,v,light,0x151d2b,.12f,.60f,0,.38f,.10f,.40f);
