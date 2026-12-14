@@ -2,7 +2,7 @@ import base64
 import math
 import unittest
 from minecraft_robot_bridge.control import EncoderOdometry, tilt, wheel_speeds
-from minecraft_robot_bridge.imaging import calibration, decode, unpack_image
+from minecraft_robot_bridge.imaging import calibration, decode, preview_points, unpack_image
 
 
 class EducationTests(unittest.TestCase):
@@ -26,10 +26,14 @@ class EducationTests(unittest.TestCase):
         self.assertAlmostEqual(o.height,1.)
 
     def test_wire_limits(self):
-        for field,size in [('xyz',13),('xyz',3241*12),('rgb',100),('jpeg',0)]:
+        for field,size in [('xyz',13),('xyz',8193*12),('rgb',100),('jpeg',0)]:
             with self.assertRaises(ValueError):
                 decode(field,base64.b64encode(bytes(size)).decode())
         self.assertEqual(decode('xyz',''),b'')
+        import struct
+        full = struct.pack('<fff', 1, -2, 3.5) * 8192
+        self.assertEqual(decode('xyz',base64.b64encode(full).decode()), full)
+        self.assertEqual(preview_points(full), [(1., -2., 3.5)] * 2048)
         with self.assertRaises(OSError):
             unpack_image(b'not an image',70.)
 
