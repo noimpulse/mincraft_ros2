@@ -81,6 +81,7 @@ class Bridge(Node):
         self.clock_pub = self.create_publisher(ClockMessage, '/clock', 10) if self.publish_clock else None
         self.tf = TransformBroadcaster(self)
         self.last_status = None
+        self.last_lidar_warning = -math.inf
         self.timer = self.create_timer(0.02, self.poll, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.transport.start()
         self.get_logger().info('net2: ROS discovery=' + os.environ.get('ROS_AUTOMATIC_DISCOVERY_RANGE', 'default')
@@ -163,6 +164,9 @@ class Bridge(Node):
         self.simtime = d['time']
         codec = 'png' if 'png' in d else 'jpeg'
         xyz, rgb, encoded = (d.pop(key, None) for key in ('xyz','rgb',codec))
+        if 'lidar_error' in d and time.monotonic() - self.last_lidar_warning >= 5:
+            self.get_logger().warning('Пропущено облако лидара: ' + d['lidar_error'])
+            self.last_lidar_warning = time.monotonic()
         if encoded is not None or rgb is not None:
             self.last_camera = (time.monotonic(), 'minecraft' if encoded is not None else 'server_fallback')
         if time.monotonic()-self.last_camera[0] < 1.5:
@@ -177,11 +181,14 @@ class Bridge(Node):
         self.poll_stage = 'publish telemetry'
         self.poll_stage = 'telemetry_pub'
         self.telemetry_pub.publish(telemetry)
-        self.monitor.write(d, state)
+        local_display = dict(d, cloud_preview=imaging.preview_points(xyz)) if xyz is not None else d
+        self.monitor.write(local_display, state)
         self.published_frames += 1
         self.poll_stage = 'publish sensors'
         status = String()
         status.data = state + ' dimension=' + d.get('dimension', 'unknown') + ' features=' + d.get('protocol_features', 'legacy_mod')
+        if 'lidar_error' in d:
+            status.data += ' lidar_error=' + d['lidar_error']
         self.poll_stage = 'status_pub'
         self.status_pub.publish(status)
         if self.publish_clock:
