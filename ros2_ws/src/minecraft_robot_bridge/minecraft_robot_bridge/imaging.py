@@ -3,17 +3,27 @@ from array import array
 import base64
 import io
 import math
+import struct
 
 WIDTH, HEIGHT = 128, 72
 FOCAL = WIDTH / 2.0
 
 
 def decode(field, value):
+    if field == 'xyz':
+        if not isinstance(value, str):
+            raise ValueError('xyz: ожидалась строка Base64')
+        try:
+            raw = base64.b64decode(value, validate=True)
+        except ValueError as ex:
+            raise ValueError('xyz: неверная кодировка Base64') from ex
+        if len(raw) % 12 or len(raw) > 8192*12:
+            raise ValueError(f'xyz: получено {len(raw)} байт, ожидается от 0 до 98304 байт '
+                             'и по 12 байт на точку')
+        return raw
     if not isinstance(value, str):
         raise ValueError(field)
     raw = base64.b64decode(value, validate=True)
-    if field == 'xyz' and len(raw) <= 9*360*12 and len(raw) % 12 == 0:
-        return raw
     if field == 'rgb' and len(raw) == WIDTH*HEIGHT*3:
         return raw
     if field in ('jpeg','png') and 0 < len(raw) <= 8*1024*1024:
