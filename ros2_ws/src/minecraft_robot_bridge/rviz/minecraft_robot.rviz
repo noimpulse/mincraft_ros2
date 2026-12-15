@@ -98,7 +98,7 @@ Visualization Manager:
       Name: Robot view
       Target Frame: base_link
       Distance: 18
-      Pitch: 1.15
+      Pitch: 0.53
       Yaw: 0.8
       Focal Point:
         X: 0
