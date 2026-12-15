@@ -20,8 +20,8 @@ def run(drive, delay):
     pending = [[0.,0.]]*delay
     maximum = 0.
     for step in range(1600):
-        sensor_x = x+.30*math.cos(yaw)
-        sensor_z = z-.30*math.sin(yaw)
+        sensor_x = x+.70*math.cos(yaw)
+        sensor_z = z-.70*math.sin(yaw)
         darkness = 4080 if edge(sensor_x)<=sensor_z<edge(sensor_x)+3 else 400
         if sensor_x>=47:
             darkness=900
