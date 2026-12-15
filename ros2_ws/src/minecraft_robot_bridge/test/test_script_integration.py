@@ -36,7 +36,7 @@ class Bus:
         self.now=0.;self.subs=collections.defaultdict(list);self.queue=[];self.timers=[]
         self.transport=None;self.bridge=None;self.drop_first_command=True
         self.d=frame();self.d.update(protocol_features='lights,motor_servo,bumper_latch,line_darkness,lidar_entities,encoder_ticks,force_dynamics',
-            mod_version='2.3.0',line_darkness=2000)
+            mod_version='2.4.0',line_darkness=2000)
         self.sent=[];self.bumper=False;self.angles=[0.]*4
 
     def step(self):
