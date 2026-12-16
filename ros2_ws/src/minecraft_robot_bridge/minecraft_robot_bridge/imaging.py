@@ -31,6 +31,18 @@ def decode(field, value):
     raise ValueError('invalid sensor payload: '+field)
 
 
+def preview_points(data, limit=2048):
+    """Keep a small local preview. The ROS publisher gets the original XYZ buffer."""
+    count = len(data) // 12
+    step = max(1, (count + limit - 1) // limit)
+    samples = []
+    for offset in range(0, len(data), 12 * step):
+        point = struct.unpack_from('<fff', data, offset)
+        if all(math.isfinite(v) and abs(v) <= 16 for v in point):
+            samples.append(tuple(round(v, 2) for v in point))
+    return samples
+
+
 def point_cloud(stamp, data):
     from sensor_msgs.msg import PointCloud2, PointField
     msg = PointCloud2()
