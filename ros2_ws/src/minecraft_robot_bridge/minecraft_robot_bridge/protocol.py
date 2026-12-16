@@ -50,7 +50,7 @@ def telemetry(line):
     required = ('orientation', 'angular_velocity', 'accel', 'wheel_position', 'wheel_velocity', 'encoder_ticks', 'encoder_cpr')
     missing = [key for key in required if key not in d]
     if missing:
-        raise ValueError('Update Minecraft mod to 2.3.0; missing sensor fields: ' + ', '.join(missing))
+        raise ValueError('Update Minecraft mod to 2.4.0; missing sensor fields: ' + ', '.join(missing))
     for key, size in [('orientation', 4), ('angular_velocity', 3), ('accel', 3), ('wheel_position', 4), ('wheel_velocity', 4)]:
         if len(d[key]) != size or not all((isinstance(x, (float, int)) and math.isfinite(x) for x in d[key])):
             raise ValueError(key)
@@ -88,7 +88,12 @@ def telemetry(line):
         if not isinstance(d.get('vfov'), (int,float)) or not 1 < d['vfov'] < 179:
             raise ValueError('vfov')
         result.update(image_tick=d['image_tick'], vfov=d['vfov'])
-    for field in ('xyz','rgb','jpeg','png'):
+    if 'xyz' in d:
+        try:
+            result['xyz'] = decode('xyz', d['xyz'])
+        except ValueError as ex:
+            result['lidar_error'] = str(ex)
+    for field in ('rgb','jpeg','png'):
         if field in d:
             result[field] = decode(field,d[field])
     return result
