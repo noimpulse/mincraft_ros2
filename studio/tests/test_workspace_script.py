@@ -71,7 +71,7 @@ class WorkspaceScriptTests(unittest.TestCase):
         result=self.run_script()
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('Workspace ready.',result.stdout)
-        self.assertEqual((self.ws/'.studio-version').read_text().strip(),'2.3.0')
+        self.assertEqual((self.ws/'.studio-version').read_text().strip(),'2.4.0')
         events=self.events()
         self.assertEqual([event[:2] for event in events],[['rosdep','check'],['colcon','build']])
 
