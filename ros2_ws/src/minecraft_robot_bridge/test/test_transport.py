@@ -1,3 +1,4 @@
+import base64
 import json
 import socket
 import threading
@@ -7,6 +8,40 @@ from minecraft_robot_bridge.transport import Transport
 from test_protocol import frame
 
 class TransportTests(unittest.TestCase):
+    def test_bad_cloud_does_not_interrupt_tcp_or_other_sensors(self):
+        cloud = bytes(8192*12)
+        encoded = base64.b64encode(cloud).decode()
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0))
+            server.listen()
+            server.settimeout(3)
+            transport = Transport('127.0.0.1', server.getsockname()[1])
+            transport.start()
+            try:
+                with server.accept()[0] as peer:
+                    original = frame()
+                    for index, value in enumerate((encoded, '!!!!', 'AA==', encoded)):
+                        data = dict(original, tick=index, line_darkness=1200+index, xyz=value)
+                        peer.sendall((json.dumps(data)+'\n').encode())
+                        deadline = time.monotonic() + 2
+                        received = transport.pop()
+                        while received is None and time.monotonic() < deadline:
+                            time.sleep(.005)
+                            received = transport.pop()
+                        self.assertIsNotNone(received)
+                        self.assertEqual(received['line_darkness'], 1200+index)
+                        if value == encoded:
+                            self.assertEqual(received['xyz'], cloud)
+                            self.assertNotIn('lidar_error', received)
+                        else:
+                            self.assertNotIn('xyz', received)
+                            self.assertIn('xyz', received['lidar_error'])
+                        if index == 0:
+                            generation = transport.generation
+                        self.assertEqual(transport.generation, generation)
+            finally:
+                transport.close()
+
     def test_new_world_robot_without_front_hit_stays_connected(self):
         with socket.socket() as server:
             server.bind(('127.0.0.1',0)); server.listen(); server.settimeout(3)
