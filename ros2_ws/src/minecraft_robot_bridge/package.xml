@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>minecraft_robot_bridge</name><version>2.3.0</version>
+  <name>minecraft_robot_bridge</name><version>2.4.0</version>
   <description>Four-wheel Minecraft robot TCP bridge</description>
   <maintainer email="maintainer@example.com">ROS Robot contributors</maintainer><license>MIT</license>
   <exec_depend>python3-pil</exec_depend>
