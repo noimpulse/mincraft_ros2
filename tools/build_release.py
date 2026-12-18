@@ -53,10 +53,8 @@ def prepare(stage, jar):
         copy_clean(ROOT / 'studio' / name, stage / name)
     for name in ('run.sh', 'icon.svg'):
         shutil.copy2(ROOT / 'studio' / name, stage / name)
-    for name in ('help.md', 'physics.md'):
-        target = stage / 'docs' / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / 'docs' / name, target)
+    (stage/'docs').mkdir()
+    shutil.copy2(ROOT/'docs/help.md', stage/'docs/help.md')
     copy_clean(ROOT / 'ros2_ws/src/minecraft_robot_bridge', stage / 'payload/ros2_ws/src/minecraft_robot_bridge')
     shutil.copy2(jar, stage / 'payload/rosrobot-studio.jar')
     shutil.copy2(ROOT / 'ros2_ws/src/minecraft_robot_bridge/rviz/minecraft_robot.rviz', stage / 'payload/robot.rviz')
@@ -88,7 +86,7 @@ def payload_bytes(stage):
     return compressed.getvalue()
 
 
-def source_zip(output):
+def source_zip(output, production_jar):
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in source_files(ROOT):
@@ -97,10 +95,51 @@ def source_zip(output):
             mode = 0o100755 if path.suffix == '.sh' or path.name == 'gradlew' else 0o100644
             info.external_attr = mode << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            data = path.read_bytes()
+            if path.parent == ROOT/'mod/prebuilt' and path.name == f'rosrobot-{VERSION}.jar':
+                data = production_jar.read_bytes()
+            else:
+                data = path.read_bytes()
             if path.suffix == '.sh' or path.name == 'gradlew':
                 data = data.replace(b'\r\n', b'\n')
             archive.writestr(info, data)
+
+
+def example_zip(output):
+    """Package each lesson with a path-based Jazzy launch file and its own sources."""
+    examples = [
+        ('follow_line', 'maze_school', 'line', ['edge'], {'threshold': 2200, 'speed': 3.0}),
+        ('maze', 'maze_school', 'navigator', ['steering', 'level_1', 'level_2', 'level_3'], {'level': 0}),
+        ('camera_lidar', 'maze_school', 'sensors', ['perception'], {}),
+        ('observe', 'robot_lab', 'observe', [], {}),
+        ('encoders', 'robot_lab', 'encoder_trial', [], {'ticks': 512, 'speed': 2.0}),
+    ]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('robot_examples/README.md', (ROOT/'docs/examples.md').read_text(encoding='utf-8'))
+        for folder, package, node, helpers, defaults in examples:
+            dest = f'robot_examples/{folder}'
+            source = ROOT/'ros2_ws/src'/package/package
+            for module in ['__init__', node, *helpers]:
+                code = (source / f'{module}.py').read_text(encoding='utf-8')
+                if module == node:
+                    code += '\n\nif __name__ == "__main__":\n    main()\n'
+                archive.writestr(f'{dest}/{package}/{module}.py', code)
+            arguments = "\n".join(
+                f"        DeclareLaunchArgument({key!r}, default_value={str(value)!r}),"
+                for key, value in defaults.items()
+            )
+            parameters = "\n".join(
+                f"                {key!r}: ParameterValue(LaunchConfiguration({key!r}), value_type={type(value).__name__}),"
+                for key, value in defaults.items()
+            )
+            launch = (ROOT/'tools/example.launch.py.in').read_text(encoding='utf-8')
+            launch = launch.replace('@MODULE@', f'{package}.{node}')
+            launch = launch.replace('@ARGUMENTS@\n', arguments + '\n' if defaults else '')
+            launch = launch.replace('@PARAMETERS@\n',
+                                    '            parameters=[{\n' + parameters + '\n            }],\n' if defaults else '')
+            if not defaults:
+                launch = launch.replace('from launch_ros.parameter_descriptions import ParameterValue\n', '')
+            archive.writestr(f'{dest}/start.launch.py', launch)
 
 
 def standalone_zip(output, folder, packages):
@@ -118,7 +157,7 @@ def standalone_zip(output, folder, packages):
                 archive.writestr(name, path.read_bytes().replace(b'\r\n', b'\n'))
 
 
-def build(output, jar=None, rebuild_mod=False, source_output=None):
+def build(output, jar=None, rebuild_mod=False, source_output=None, release_layout=False):
     with tempfile.TemporaryDirectory(prefix='robot-studio-release-') as temporary:
         work = Path(temporary)
         if rebuild_mod:
@@ -132,6 +171,10 @@ def build(output, jar=None, rebuild_mod=False, source_output=None):
             jar = mod / 'build/libs' / ('rosrobot-'+VERSION+'.jar')
         jar = jar or ROOT / 'mod/prebuilt' / ('rosrobot-'+VERSION+'.jar')
         validate_jar(jar)
+        if release_layout:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            mod_output = output.parent / ('rosrobot-'+VERSION+'.jar')
+            shutil.copy2(jar, mod_output)
         stage = work / 'app'
         stage.mkdir()
         prepare(stage, jar)
@@ -141,29 +184,53 @@ def build(output, jar=None, rebuild_mod=False, source_output=None):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(header.encode('utf-8')+body)
         output.chmod(0o755)
+        if source_output:
+            source_zip(source_output, jar)
     artifacts = [output]
     if source_output:
-        source_zip(source_output)
         artifacts.append(source_output)
     examples = output.parent / ('MinecraftRobotExamples-'+VERSION+'.zip')
-    bridge = output.parent / ('MinecraftRobotBridge-'+VERSION+'.zip')
-    standalone_zip(examples, 'robot_examples', ['maze_school','robot_lab'])
+    extras = output.parent / 'extras' if release_layout else output.parent
+    bridge = extras / ('MinecraftRobotBridge-'+VERSION+'.zip')
+    example_zip(examples)
     standalone_zip(bridge, 'robot_bridge', ['minecraft_robot_bridge'])
     artifacts.extend([examples,bridge])
+    if release_layout:
+        guide = output.parent/'START.md'
+        shutil.copyfile(ROOT/'docs/start.md', guide)
+        artifacts.extend([mod_output, guide])
     lines = []
     for artifact in artifacts:
         digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-        lines.append(digest+'  '+artifact.name)
+        relative = artifact.relative_to(output.parent).as_posix() if artifact.is_relative_to(output.parent) else artifact.name
+        lines.append(digest+'  '+relative)
         print(artifact)
     (output.parent / 'SHA256SUMS.txt').write_text('\n'.join(lines)+'\n', encoding='utf-8')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / 'dist' / ('MinecraftRobotStudio-'+VERSION+'.run'))
+    distribution = parser.add_mutually_exclusive_group()
+    distribution.add_argument('--output', type=Path)
+    distribution.add_argument('--release-dir', type=Path, help='Create a complete distribution including sources and a standalone bridge in extras/')
     parser.add_argument('--source-zip', type=Path)
     choices = parser.add_mutually_exclusive_group()
     choices.add_argument('--mod-jar', type=Path)
     choices.add_argument('--build-mod', action='store_true')
     args = parser.parse_args()
-    build(args.output.resolve(), args.mod_jar, args.build_mod, args.source_zip)
+    if args.release_dir:
+        if args.source_zip:
+            parser.error('--release-dir already includes a source archive')
+        folder = args.release_dir.resolve()
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        if folder.exists():
+            parser.error('Choose a new release directory: '+str(folder))
+        with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+            stage = Path(temp)/'release'
+            source = stage/'extras'/('MinecraftRobotStudio-'+VERSION+'-source.zip')
+            build(stage/('MinecraftRobotStudio-'+VERSION+'.run'), args.mod_jar, args.build_mod, source, release_layout=True)
+            stage.rename(folder)
+        print(folder)
+    else:
+        output = args.output or ROOT/'dist'/('MinecraftRobotStudio-'+VERSION+'.run')
+        build(output.resolve(), args.mod_jar, args.build_mod, args.source_zip)
