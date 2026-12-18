@@ -1,0 +1,27 @@
+from pathlib import Path
+import sys
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('namespace', default_value='/minecraft_robot'),
+@ARGUMENTS@
+        Node(
+            executable=sys.executable,
+            arguments=['-m', '@MODULE@'],
+            cwd=str(Path(__file__).resolve().parent),
+            namespace=LaunchConfiguration('namespace'),
+@PARAMETERS@
+            additional_env={
+                'ROS_AUTOMATIC_DISCOVERY_RANGE': 'LOCALHOST',
+                'FASTDDS_BUILTIN_TRANSPORTS': 'UDPv4',
+            },
+            output='screen',
+        ),
+    ])
