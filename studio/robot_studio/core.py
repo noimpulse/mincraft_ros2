@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'minecraft-robot-studio'
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'minecraft-robot-studio/settings.json'
 WORKSPACE = DATA / 'workspace'
-PROGRAMS = DATA / 'programs'
 CACHE = DATA / 'cache'
 
 def load_settings():
@@ -49,7 +48,8 @@ def bridge_command(settings):
     env = Path(settings['workspace']) / 'robot_env.bash'
     launch = ['ros2', 'launch', 'minecraft_robot_bridge', 'robot.launch.py',
               'host:=' + settings['host'], 'port:=' + str(settings['port']), 'namespace:=' + ns]
-    return ['bash', '-c', 'set +u; source ' + shlex.quote(str(env)) + ' && exec ' + shlex.join(launch)]
+    check = shlex.join(['/usr/bin/python3', str(ROOT/'scripts/check_lidar_bridge.py')])
+    return ['bash', '-c', 'set +u; source ' + shlex.quote(str(env)) + ' && ' + check + ' && exec ' + shlex.join(launch)]
 
 
 def terminal_env(workspace, namespace):
@@ -80,13 +80,13 @@ class Jobs:
         p = self.processes.get(name)
         return p is not None and p.poll() is None
 
-    def start(self, name, argv, cwd=None, on_line=None):
+    def start(self, name, argv, cwd=None):
         with self.lock:
             if name in self.processes and self.processes[name].poll() is None:
                 self.event('log', name + ': already running')
                 return None
             try:
-                p = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', bufsize=1, start_new_session=True)
+                p = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace', bufsize=1, start_new_session=True)
             except OSError as ex:
                 self.event('log', name + ': ' + str(ex))
                 return None
@@ -94,30 +94,14 @@ class Jobs:
         self.event('log', '▶ ' + name)
 
         def watch():
-            for line in p.stdout:
-                if on_line:
-                    try:
-                        on_line(line)
-                    except (ValueError, KeyError, TypeError):
-                        self.event('log', line.rstrip())
-                else:
+            with p.stdout:
+                for line in p.stdout:
                     self.event('log', line.rstrip())
             code = p.wait()
             self.event('exit', (name, code))
             self.event('log', f'■ {name}: exit {code}')
         threading.Thread(target=watch, daemon=True).start()
         return p
-
-    def send(self, name, value):
-        p = self.processes.get(name)
-        if p and p.poll() is None:
-            try:
-                p.stdin.write(json.dumps(value) + '\n')
-                p.stdin.flush()
-                return True
-            except (OSError, BrokenPipeError):
-                pass
-        return False
 
     def stop(self, name):
         p = self.processes.get(name)
