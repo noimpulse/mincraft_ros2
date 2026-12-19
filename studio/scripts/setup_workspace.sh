@@ -31,6 +31,6 @@ export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
 ENV
 python3 - "$WS" <<'PY'
 import pathlib,sys
-(pathlib.Path(sys.argv[1])/'.studio-version').write_text('2.3.0\n')
+(pathlib.Path(sys.argv[1])/'.studio-version').write_text('2.4.0\n')
 PY
 echo 'Workspace ready.'
