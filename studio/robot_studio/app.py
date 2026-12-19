@@ -133,11 +133,13 @@ class App(tk.Tk):
             self.connection_fields.append(field)
         bar = self.row(panel)
         self.button(bar,'Сохранить',self.persist)
-        self.button(bar,'Установить ROS и мост',lambda:self.setup(False))
+        self.button(bar,'Установить ROS и мост',lambda:self.setup('full'))
         self.button(bar,'Обновить мост',self.workspace)
+        self.button(bar,'Установить ROS 2 в систему',lambda:self.setup('system'))
+        bar = self.row(panel)
         self.button(bar,'Установить мод',self.install_mod)
         self.button(bar,'Проверить',self.diagnose)
-        self.button(bar,'Исправить установку',lambda:self.setup(True))
+        self.button(bar,'Исправить установку',lambda:self.setup('repair'))
         bar = self.row(panel)
         self.start_button = self.button(bar, 'Запустить мост', self.start_bridge)
         self.stop_button = self.button(bar, 'Остановить мост', self.stop_bridge)
@@ -404,20 +406,20 @@ class App(tk.Tk):
                 args.extend(['-r',f'/minecraft_robot/{topic}:=/{ns}/{topic}'])
         self.jobs.start('rviz',ros_command(args,self.ws.get()))
 
-    def setup(self, repair):
-        if self.jobs.running('bridge'):
+    def setup(self, mode):
+        if mode != 'system' and self.jobs.running('bridge'):
             self.write_log('Остановите мост перед обновлением.')
             return
-        if self.jobs.running('install'):
-            self.banner.set('Установка ROS уже выполняется.')
+        if self.jobs.running('install') or self.jobs.running('workspace'):
+            self.write_log('Дождитесь завершения текущей установки или сборки.')
             return
-        if not self.persist():
+        if mode != 'system' and not self.persist():
             return
 
         def run():
             CACHE.mkdir(parents=True, exist_ok=True)
             log = CACHE / 'installation.log'
-            root_command = ['sudo', '/bin/bash', str(ROOT / 'scripts/install_ros.sh')] + (['repair'] if repair else [])
+            root_command = ['sudo', '/bin/bash', str(ROOT / 'scripts/install_ros.sh'), mode]
             script = 'set -o pipefail; ' + shlex.join(root_command) + ' 2>&1 | tee ' + shlex.quote(str(log)) + '; result=${PIPESTATUS[0]}; if ((result!=0)); then echo "Ошибка установки. Нажмите Enter, чтобы закрыть окно"; read -r; fi; exit "$result"'
             p = self.jobs.start('install', ['xterm', '-geometry', '140x38', '-bg', '#0c131d', '-fg', '#dce9f5', '-fa', 'DejaVu Sans Mono', '-fs', '12', '-T', 'Robot Studio · установка ROS', '-e', 'bash', '-c', script])
             if p:
@@ -425,7 +427,10 @@ class App(tk.Tk):
                 if log.exists():
                     self.post(('log', log.read_text(errors='replace')[-20000:]))
                 if code == 0:
-                    self.post(('workspace', None))
+                    if mode == 'system':
+                        self.post(('log', 'ROS 2 готов. Откройте новый терминал Bash и выполните ros2 --help.'))
+                    else:
+                        self.post(('workspace', None))
         threading.Thread(target=run, daemon=True).start()
 
     def workspace(self):
