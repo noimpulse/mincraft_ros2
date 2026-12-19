@@ -62,3 +62,8 @@ class SystemInstallTests(unittest.TestCase):
         self.bash(f'export ROS_DISTRO=humble; before=$PATH; source "{self.bashrc}"; '
                   '[[ "$ROS_DISTRO" == humble && "$PATH" == "$before" ]]')
 
+    def test_missing_python_binding_reports_failure(self):
+        self.write('opt/ros/jazzy/bin/python3', '#!/bin/sh\nexit 8\n', True)
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self.bash('bash ./install.sh system')
+        self.assertEqual(failed.exception.returncode, 8)
