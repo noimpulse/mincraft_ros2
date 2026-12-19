@@ -4,7 +4,32 @@ if [[ $EUID != 0 ]]; then echo 'Run through the application installation button 
 . /etc/os-release
 if [[ "$ID" != ubuntu || "$VERSION_ID" != 24.04 ]]; then echo 'Supported system: Ubuntu 24.04 (including WSL2).'; exit 2; fi
 export DEBIAN_FRONTEND=noninteractive
-if [[ ${1:-} == repair ]]; then dpkg --configure -a; apt-get -f install -y; fi
+mode=${1:-full}
+case "$mode" in full|repair|system) ;; *) echo 'Unknown installation mode'; exit 2 ;; esac
+
+enable_terminal() {
+    local profile=/etc/profile.d/minecraft-robot-ros-jazzy.sh
+    local bashrc=/etc/bash.bashrc
+    local hook="[ -r $profile ] && . $profile"
+    # Login Bash reads profile.d. Interactive non-login Bash on Ubuntu reads bash.bashrc.
+    install -m 0644 "$(dirname -- "${BASH_SOURCE[0]}")/ros-jazzy-profile.sh" "$profile"
+    (
+        flock -x 9
+        if ! grep -Fxq -- "$hook" "$bashrc"; then
+            printf '\n%s\n' "$hook" >&9
+        fi
+    ) 9>>"$bashrc"
+    env -i HOME=/root PATH=/usr/bin:/bin LANG=C.UTF-8 /bin/bash --noprofile --norc -c '
+        source "$1" && command -v ros2 && ros2 --help >/dev/null && python3 -c "import rclpy"
+    ' bash "$profile"
+    echo 'ROS 2 Jazzy доступен всем пользователям в новом терминале Bash.'
+}
+
+if [[ "$mode" == system && -r /opt/ros/jazzy/setup.bash && -x /opt/ros/jazzy/bin/ros2 ]]; then
+    enable_terminal
+    exit 0
+fi
+if [[ "$mode" == repair ]]; then dpkg --configure -a; apt-get -f install -y; fi
 python3 - <<'PY'
 from pathlib import Path
 import re,shutil
@@ -40,4 +65,5 @@ PY
 apt-get update
 apt-get install -y python3-pil python3-numpy ros-jazzy-desktop ros-dev-tools ros-jazzy-robot-state-publisher
 if [[ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]]; then rosdep init; fi
+enable_terminal
 echo 'ROS system dependencies installed.'
