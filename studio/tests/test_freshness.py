@@ -46,9 +46,10 @@ class FreshnessTests(unittest.TestCase):
             def item(self,key,option=None,**kwargs):
                 if 'values' in kwargs:self.rows[key]=kwargs['values']
                 return self.rows[key]
-        app.wheel_table=Table();scans=[];app.draw_scan=scans.append
+        from unittest.mock import Mock
+        app.wheel_table=Table();app.lidar_view=Mock()
         app.on_state({'telemetry':dict(telemetry_fresh=False,status='Нет данных',scan=[1]*360)})
-        self.assertEqual(scans,[[]])
+        app.lidar_view.set_samples.assert_called_once_with([], [])
         self.assertTrue(all(row[1:]==('—','—') for row in app.wheel_table.rows.values()))
         self.assertIn('Нет свежих',app.darkness_text.value)
 
