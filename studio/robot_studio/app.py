@@ -1,6 +1,4 @@
 import json
-import math
-import os
 from pathlib import Path
 import queue
 import shlex
@@ -8,10 +6,10 @@ import shutil
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, simpledialog
+from tkinter import ttk, filedialog, messagebox
 import urllib.request
 import zipfile
-from .core import ROOT, PROGRAMS, CACHE, Jobs, load_settings, save_settings, ros_command, namespace_name, bridge_command, terminal_env
+from .core import ROOT, CACHE, Jobs, load_settings, save_settings, ros_command, namespace_name, bridge_command, terminal_env
 from .lidar_view import LidarView
 from .theme import configure_style
 from .help_view import HelpView
@@ -26,16 +24,13 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title('Minecraft Robot Studio · 2.3.0')
+        self.title('Minecraft Robot Studio · 2.4.0')
         self.geometry('1140x760')
         self.minsize(990, 650)
         self.configure(bg='#f3f4f6')
         self.settings = load_settings()
         self.events = queue.Queue(maxsize=2000)
         self.jobs = Jobs(lambda kind, data: self.post((kind, data)))
-        PROGRAMS.mkdir(parents=True, exist_ok=True)
-        self.path = None
-        self.dirty = False
         self.host = tk.StringVar(value=self.settings['host'])
         self.port = tk.IntVar(value=self.settings['port'])
         self.ws = tk.StringVar(value=self.settings['workspace'])
@@ -56,18 +51,15 @@ class App(tk.Tk):
         self.tabs.pack(fill='both', expand=True, padx=14, pady=8)
         self.dashboard = self.tab('Телеметрия')
         self.installation = self.tab('Подключение')
-        self.editor = self.tab('Файлы')
         self.help = self.tab('API ROS 2')
         self.build_dashboard()
         self.build_installation()
-        self.build_editor()
         manual = ROOT / 'docs/help.md'
         if not manual.is_file():
             manual = ROOT.parent / 'docs/help.md'
         HelpView(self.help, manual).pack(fill='both', expand=True)
         if not (self.workspace_path() / 'install/setup.bash').exists():
             self.tabs.select(self.installation)
-        self.bind_all('<Control-s>', lambda e: self.save_file())
         self.protocol('WM_DELETE_WINDOW', self.close)
         self.after(50, self.tick)
 
@@ -211,172 +203,8 @@ class App(tk.Tk):
         self.bridge_state.configure(text='Остановка моста…')
         self.jobs.stop('bridge')
 
-    def build_editor(self):
-        bar = self.row(self.editor)
-        for title, fn in [('Новая программа', self.new_file), ('Открыть файл', self.open_file), ('Открыть папку', self.open_folder), ('Сохранить', self.save_file), ('Сохранить как', lambda: self.save_file(True))]:
-            self.button(bar, title, fn)
-        tools = self.row(self.editor)
-        self.button(tools, 'Добавить src', self.open_sources)
-        self.button(tools, 'Новая папка', lambda: self.create_entry(True))
-        self.button(tools, 'Новый файл', lambda: self.create_entry(False))
-        self.button(tools, 'Обновить дерево', self.refresh_tree)
-        self.button(tools, 'Открыть в системе', self.external_editor)
-        pane = ttk.Panedwindow(self.editor, orient='horizontal')
-        pane.pack(fill='both', expand=True)
-        self.tree = ttk.Treeview(pane, show='tree')
-        pane.add(self.tree, weight=1)
-        self.tree.bind('<<TreeviewOpen>>', self.expand_folder)
-        self.tree.bind('<Double-1>', self.tree_open)
-        frame = ttk.Frame(pane)
-        pane.add(frame, weight=5)
-        self.filename = tk.StringVar(value='Новый файл')
-        ttk.Label(frame, textvariable=self.filename).pack(anchor='w')
-        self.code = tk.Text(frame, bg='#ffffff', fg='#202933', insertbackground='#164f83', undo=True, font=('DejaVu Sans Mono', 11), wrap='none')
-        self.code.pack(fill='both', expand=True)
-        self.code.bind('<<Modified>>', self.modified)
-        self.add_folder('', PROGRAMS)
-
-    def modified(self, event):
-        if self.code.edit_modified():
-            self.dirty = True
-            self.code.edit_modified(False)
-
-    def confirm_editor(self):
-        if not self.dirty:
-            return True
-        answer = messagebox.askyesnocancel('Изменения', 'Сохранить изменения файла?')
-        return False if answer is None else self.save_file() if answer else True
-
-    def new_file(self):
-        if not self.confirm_editor():
-            return
-        self.code.delete('1.0', 'end')
-        self.path = None
-        self.filename.set('Новая программа.py')
-        self.dirty = False
-        self.code.edit_modified(False)
-        self.tabs.select(self.editor)
-
-    def open_file(self, path=None):
-        if not self.confirm_editor():
-            return
-        path = path or filedialog.askopenfilename(initialdir=str(PROGRAMS))
-        if not path:
-            return
-        try:
-            content = Path(path).read_text(encoding='utf-8')
-            self.code.delete('1.0', 'end')
-            self.code.insert('1.0', content)
-            self.path = Path(path)
-            self.filename.set(str(path))
-            self.code.edit_modified(False)
-            self.dirty = False
-            self.tabs.select(self.editor)
-        except (OSError, UnicodeError) as ex:
-            messagebox.showerror('Открытие файла', str(ex))
-
-    def save_file(self, save_as=False):
-        path = self.path
-        if save_as or path is None:
-            name = filedialog.asksaveasfilename(initialdir=str(PROGRAMS), defaultextension='.py', initialfile=path.name if path else 'robot_code.py')
-            if not name:
-                return False
-            path = Path(name)
-        try:
-            path.write_text(self.code.get('1.0', 'end-1c'), encoding='utf-8')
-        except OSError as ex:
-            messagebox.showerror('Сохранение', str(ex))
-            return False
-        self.path = path
-        self.filename.set(str(path))
-        self.dirty = False
-        return True
-
-    def open_folder(self):
-        name = filedialog.askdirectory(initialdir=str(PROGRAMS))
-        if name:
-            self.add_root(Path(name))
-
     def workspace_path(self):
         return Path(self.ws.get()).expanduser().absolute()
-
-    def add_root(self, path):
-        for item in self.tree.get_children():
-            if Path(self.tree.item(item, 'values')[0]) == path:
-                self.tree.focus(item)
-                self.tree.selection_set(item)
-                self.tree.see(item)
-                return
-        self.add_folder('', path)
-        self.add_root(path)
-
-    def open_sources(self):
-        path = self.workspace_path() / 'src'
-        path.mkdir(parents=True, exist_ok=True)
-        self.add_root(path)
-        self.tabs.select(self.editor)
-
-    def selected_directory(self):
-        item = self.tree.focus()
-        values = self.tree.item(item, 'values') if item else ()
-        path = Path(values[0]) if values else PROGRAMS
-        return path if path.is_dir() else path.parent
-
-    def refresh_tree(self):
-        for item in self.tree.get_children():
-            self.tree.delete(*self.tree.get_children(item))
-            self.tree.insert(item, 'end', text='…')
-            self.tree.item(item, open=False)
-
-    def create_entry(self, directory):
-        parent = self.selected_directory()
-        name = simpledialog.askstring('Создание', f'Имя в {parent} (можно вложенный путь)')
-        if not name:
-            return
-        try:
-            path = (parent / name).resolve()
-            if not path.is_relative_to(parent.resolve()) or path == parent.resolve():
-                raise ValueError('Выберите путь внутри текущей папки')
-            if directory:
-                path.mkdir(parents=True)
-            else:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch(exist_ok=False)
-                self.open_file(path)
-            self.refresh_tree()
-            self.add_root(path if directory else path.parent)
-        except (OSError, ValueError) as ex:
-            messagebox.showerror('Создание', str(ex))
-
-    def external_editor(self):
-        path = str(self.selected_directory())
-        argv = ['code', path] if shutil.which('code') else ['xdg-open', path]
-        self.jobs.start('external', argv)
-
-    def add_folder(self, parent, path):
-        item = self.tree.insert(parent, 'end', text=path.name or str(path), values=(str(path),))
-        if path.is_dir():
-            self.tree.insert(item, 'end', text='…')
-
-    def expand_folder(self, event=None):
-        item = self.tree.focus()
-        values = self.tree.item(item, 'values')
-        if not values:
-            return
-        p = Path(values[0])
-        if not p.is_dir():
-            return
-        self.tree.delete(*self.tree.get_children(item))
-        try:
-            for child in sorted(p.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-                self.add_folder(item, child)
-        except OSError as ex:
-            self.write_log(str(ex))
-
-    def tree_open(self, event):
-        values = self.tree.item(self.tree.focus(), 'values')
-        if values and Path(values[0]).is_file():
-            self.open_file(values[0])
 
     def persist(self):
         try:
@@ -502,7 +330,7 @@ class App(tk.Tk):
         self.write_log('Возможные адреса игры — '+', '.join(candidate_hosts(self.host.get())))
         for path in (Path('/opt/ros/jazzy/setup.bash'),ws/'robot_env.bash',ws/'install/setup.bash'):
             self.write_log(('Найден ' if path.exists() else 'Отсутствует ')+str(path))
-        self.write_log('Есть свежие данные' if self.monitor.read() else 'Проверьте терминал моста, namespace и открытый мир.')
+        self.write_log('Есть свежие данные' if self.monitor.read() else 'Проверьте журнал моста, пространство имён и открытый мир.')
 
     @staticmethod
     def append_log(view, text):
@@ -595,8 +423,6 @@ class App(tk.Tk):
         self.after(200,self.tick)
 
     def close(self):
-        if not self.confirm_editor():
-            return
         if self.jobs.running('bridge') and not messagebox.askyesno(
                 'Закрыть Studio?', 'Мост остановится. Программы в терминале потеряют связь с роботом. Продолжить?'):
             return
