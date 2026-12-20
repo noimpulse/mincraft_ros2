@@ -146,16 +146,17 @@ class App(tk.Tk):
         self.bridge_state = ttk.Label(bar, text='Мост в Studio остановлен')
         self.bridge_state.pack(side='left', padx=12)
         self.stop_button.state(['disabled'])
-        ttk.Label(panel, text='Для терминала Ubuntu', font=('DejaVu Sans',12,'bold')).pack(anchor='w',pady=(8,4))
-        ttk.Label(panel, text='Вставьте первую строку в терминал. Вторую добавьте к команде запуска своей ноды.').pack(anchor='w')
-        self.command = tk.Text(panel,height=3,wrap='word',font=('DejaVu Sans Mono',10),padx=10,pady=6,relief='solid',bd=1)
-        self.command.pack(fill='x',pady=4)
-        for var in (self.namespace,self.ws):
-            var.trace_add('write',self.render_command)
+        ttk.Label(panel, text='Запуск из папки примера в терминале ROS 2',
+                  font=('DejaVu Sans',12,'bold')).pack(anchor='w',pady=(8,4))
+        self.example_command = tk.StringVar()
+        ttk.Entry(panel, textvariable=self.example_command, state='readonly',
+                  font=('DejaVu Sans Mono',10)).pack(fill='x',pady=4)
+        self.namespace.trace_add('write',self.render_command)
         self.render_command()
         bar = self.row(panel)
-        self.button(bar,'Копировать окружение',lambda:self.copy_command(0))
-        self.button(bar,'Копировать аргументы ROS',lambda:self.copy_command(1))
+        self.button(bar,'Копировать запуск примера',lambda:self.copy_command('example'))
+        self.button(bar,'Копировать окружение',lambda:self.copy_command('env'))
+        self.button(bar,'Копировать аргументы ROS',lambda:self.copy_command('node'))
         self.button(bar,'Журнал отдельным окном',self.open_log_window)
         self.log = tk.Text(panel,height=7,wrap='word',font=('DejaVu Sans Mono',10),padx=10,pady=8,state='disabled')
         self.log.pack(fill='both',expand=True,pady=6)
@@ -163,20 +164,21 @@ class App(tk.Tk):
     def render_command(self,*args):
         try:
             ns = namespace_name(self.namespace.get())
-            self.shell_lines = [terminal_env(self.workspace_path(),ns), '--ros-args -r __ns:=/'+ns]
-            command = chr(10).join(self.shell_lines)
-        except (ValueError, RuntimeError) as error:
-            command = str(error)
-        self.command.configure(state='normal')
-        self.command.delete('1.0','end')
-        self.command.insert('1.0',command)
-        self.command.configure(state='disabled')
+            self.example_command.set(f'ros2 launch ./start.launch.py namespace:=/{ns}')
+        except ValueError as error:
+            self.example_command.set(str(error))
 
-    def copy_command(self,index):
+    def copy_command(self,kind):
         if self.persist():
+            ns = self.settings['namespace']
+            commands = {
+                'example': self.example_command.get(),
+                'env': terminal_env(self.workspace_path(), ns),
+                'node': '--ros-args -r __ns:=/' + ns,
+            }
             self.clipboard_clear()
-            self.clipboard_append(self.shell_lines[index])
-            self.write_log('Окружение скопировано.' if index == 0 else 'Аргументы ROS скопированы.')
+            self.clipboard_append(commands[kind])
+            self.write_log('Скопировано в буфер обмена.')
 
     def bridge_controls(self, running):
         for field in self.connection_fields:
