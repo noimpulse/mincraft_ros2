@@ -12,6 +12,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 import urllib.request
 import zipfile
 from .core import ROOT, PROGRAMS, CACHE, Jobs, load_settings, save_settings, ros_command, namespace_name, bridge_command, terminal_env
+from .lidar_view import LidarView
 from .theme import configure_style
 from .help_view import HelpView
 bridge_source = ROOT / 'payload/ros2_ws/src/minecraft_robot_bridge'
@@ -103,8 +104,8 @@ class App(tk.Tk):
         body.pack(fill='both', expand=True)
         scan_panel = ttk.Frame(body)
         body.add(scan_panel, weight=3)
-        self.canvas = tk.Canvas(scan_panel, bg='#0b1420', highlightthickness=0, width=650, height=350)
-        self.canvas.pack(fill='both', expand=True)
+        self.lidar_view = LidarView(scan_panel)
+        self.lidar_view.pack(fill='both', expand=True)
         card = ttk.Frame(body, padding=16)
         body.add(card, weight=2)
         ttk.Label(card, text='Колёса и датчики', font=('DejaVu Sans', 12, 'bold')).pack(anchor='w')
@@ -547,7 +548,7 @@ class App(tk.Tk):
             self.darkness_text.set('Нет свежих измерений')
             self.metrics.set('Бампер и фары: нет свежих данных')
             self.imu_text.set('IMU: нет свежих данных')
-            self.draw_scan([])
+            self.lidar_view.set_samples([], [])
             return
         if status.startswith('connected:'):
             camera = {'minecraft':'рендер Minecraft', 'server_fallback':'резервный вид сервера'}.get(state.get('camera_source'), 'откройте RViz')
@@ -555,8 +556,10 @@ class App(tk.Tk):
             finish = f' · Уровень {level}/3' if level else ' · Линия' if state.get('course_type')=='line' else ''
             if state.get('course_complete'):
                 finish += ' · Финиш!'
-            if state.get('mod_version') != '2.3.0':
-                finish += ' · Обновите мод до 2.3.0'
+            if state.get('mod_version') != '2.4.0':
+                finish += ' · Обновите мод до 2.4.0'
+            if state.get('lidar_error'):
+                finish += ' · Пропущен кадр 3D-лидара (см. журнал)'
             self.banner.set('Подключено    Камера — '+camera+finish)
         counts = state.get('encoder_ticks', [])
         speeds = state.get('wheel_velocity', [])
@@ -569,28 +572,7 @@ class App(tk.Tk):
         acceleration = ' / '.join((f'{value:.2f}' for value in state.get('accel', [])))
         gyro = state.get('angular_velocity', [0.0, 0.0, 0.0])
         self.imu_text.set(f'Ускорение XYZ, м/с²: {acceleration}\nГироскоп Z: {gyro[2]:.3f} рад/с')
-        self.draw_scan(state.get('scan', []))
-
-    def draw_scan(self, ranges):
-        c = self.canvas
-        c.delete('all')
-        w = max(c.winfo_width(), 300)
-        h = max(c.winfo_height(), 200)
-        cx = w / 2
-        cy = h / 2
-        scale = min(w, h) / 35
-        for r in (4, 8, 12, 16):
-            c.create_oval(cx - r * scale, cy - r * scale, cx + r * scale, cy + r * scale, outline='#24394d')
-            c.create_text(cx + 8, cy - r * scale + 10, text=str(r) + ' м', fill='#7692a4', anchor='w')
-        for i, d in enumerate(ranges):
-            if d is None:
-                continue
-            a = -math.pi + i * 2 * math.pi / max(1, len(ranges))
-            x = cx - math.sin(a) * d * scale
-            y = cy - math.cos(a) * d * scale
-            c.create_oval(x - 2, y - 2, x + 2, y + 2, fill='#ffa44b', outline='')
-        c.create_polygon(cx, cy - 12, cx - 8, cy + 9, cx + 8, cy + 9, fill='#4de2ca')
-        c.create_text(12, 12, text='Срез лидара     ↑ вперёд', anchor='nw', fill='#b7cdda')
+        self.lidar_view.set_samples(state.get('cloud_preview', []), state.get('scan', []))
 
     def tick(self):
         try:
