@@ -11,7 +11,7 @@ class WorkspaceFlowTests(unittest.TestCase):
         tree=ast.parse((ROOT/'robot_studio/app.py').read_text(encoding='utf8'))
         jobs=[call.args[0].value for call in ast.walk(tree) if isinstance(call,ast.Call)
               and ast.unparse(call.func)=='self.jobs.start']
-        self.assertEqual(set(jobs),{'workspace','install','rviz','external','bridge'})
+        self.assertEqual(set(jobs),{'workspace','install','rviz','bridge'})
         self.assertFalse(any(isinstance(n,ast.ImportFrom) and (n.module or '').startswith('rclpy')
                              for n in ast.walk(tree)))
 
