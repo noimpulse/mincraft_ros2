@@ -88,7 +88,7 @@ def payload_bytes(stage):
     return compressed.getvalue()
 
 
-def source_zip(output):
+def source_zip(output, production_jar):
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in source_files(ROOT):
@@ -97,7 +97,10 @@ def source_zip(output):
             mode = 0o100755 if path.suffix == '.sh' or path.name == 'gradlew' else 0o100644
             info.external_attr = mode << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            data = path.read_bytes()
+            if path.parent == ROOT/'mod/prebuilt' and path.name == f'rosrobot-{VERSION}.jar':
+                data = production_jar.read_bytes()
+            else:
+                data = path.read_bytes()
             if path.suffix == '.sh' or path.name == 'gradlew':
                 data = data.replace(b'\r\n', b'\n')
             archive.writestr(info, data)
@@ -141,9 +144,10 @@ def build(output, jar=None, rebuild_mod=False, source_output=None):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(header.encode('utf-8')+body)
         output.chmod(0o755)
+        if source_output:
+            source_zip(source_output, jar)
     artifacts = [output]
     if source_output:
-        source_zip(source_output)
         artifacts.append(source_output)
     examples = output.parent / ('MinecraftRobotExamples-'+VERSION+'.zip')
     bridge = output.parent / ('MinecraftRobotBridge-'+VERSION+'.zip')
