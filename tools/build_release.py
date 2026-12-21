@@ -106,6 +106,44 @@ def source_zip(output, production_jar):
             archive.writestr(info, data)
 
 
+def example_zip(output):
+    """Package each lesson with a path-based Jazzy launch file and its own sources."""
+    examples = [
+        ('follow_line', 'maze_school', 'line', ['edge'], {'threshold': 2200, 'speed': 3.0}),
+        ('maze', 'maze_school', 'navigator', ['steering', 'level_1', 'level_2', 'level_3'], {'level': 0}),
+        ('camera_lidar', 'maze_school', 'sensors', ['perception'], {}),
+        ('observe', 'robot_lab', 'observe', [], {}),
+        ('encoders', 'robot_lab', 'encoder_trial', [], {'ticks': 512, 'speed': 2.0}),
+    ]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('robot_examples/README.md', (ROOT/'docs/examples.md').read_text(encoding='utf-8'))
+        for folder, package, node, helpers, defaults in examples:
+            dest = f'robot_examples/{folder}'
+            source = ROOT/'ros2_ws/src'/package/package
+            for module in ['__init__', node, *helpers]:
+                code = (source / f'{module}.py').read_text(encoding='utf-8')
+                if module == node:
+                    code += '\n\nif __name__ == "__main__":\n    main()\n'
+                archive.writestr(f'{dest}/{package}/{module}.py', code)
+            arguments = "\n".join(
+                f"        DeclareLaunchArgument({key!r}, default_value={str(value)!r}),"
+                for key, value in defaults.items()
+            )
+            parameters = "\n".join(
+                f"                {key!r}: ParameterValue(LaunchConfiguration({key!r}), value_type={type(value).__name__}),"
+                for key, value in defaults.items()
+            )
+            launch = (ROOT/'tools/example.launch.py.in').read_text(encoding='utf-8')
+            launch = launch.replace('@MODULE@', f'{package}.{node}')
+            launch = launch.replace('@ARGUMENTS@\n', arguments + '\n' if defaults else '')
+            launch = launch.replace('@PARAMETERS@\n',
+                                    '            parameters=[{\n' + parameters + '\n            }],\n' if defaults else '')
+            if not defaults:
+                launch = launch.replace('from launch_ros.parameter_descriptions import ParameterValue\n', '')
+            archive.writestr(f'{dest}/start.launch.py', launch)
+
+
 def standalone_zip(output, folder, packages):
     """Build a normal colcon workspace that runs independently of the desktop app."""
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -151,7 +189,7 @@ def build(output, jar=None, rebuild_mod=False, source_output=None):
         artifacts.append(source_output)
     examples = output.parent / ('MinecraftRobotExamples-'+VERSION+'.zip')
     bridge = output.parent / ('MinecraftRobotBridge-'+VERSION+'.zip')
-    standalone_zip(examples, 'robot_examples', ['maze_school','robot_lab'])
+    example_zip(examples)
     standalone_zip(bridge, 'robot_bridge', ['minecraft_robot_bridge'])
     artifacts.extend([examples,bridge])
     lines = []
