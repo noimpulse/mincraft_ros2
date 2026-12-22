@@ -29,7 +29,7 @@ def verify(path):
             assert not set(name.parts) & {'tools', 'tests', 'test', '.gradle', '__pycache__'}, 'Developer debris in runtime'
             files[str(name)] = archive.extractfile(member).read()
     metadata = json.loads(files['release.json'])
-    assert metadata['version'] == '2.3.0'
+    assert metadata['version'] == '2.4.0'
     assert metadata['motor_interface'] == 'encoder_velocity' and metadata['darkness_adc'] == [0, 4095]
     assert not any(name.startswith('examples/') for name in files)
     assert not any('/maze_school/' in name or '/robot_lab/' in name for name in files)
@@ -38,7 +38,9 @@ def verify(path):
     app = ast.parse(files['robot_studio/app.py'].decode())
     cls = next(node for node in app.body if isinstance(node, ast.ClassDef) and node.name == 'App')
     methods = {node.name for node in cls.body if isinstance(node, ast.FunctionDef)}
-    assert not methods & {'build_studio', 'build_mod', 'save_log', 'key_down', 'pad_down'}
+    assert {'start_bridge', 'stop_bridge', 'rviz'} <= methods
+    assert not methods & {'build_studio', 'build_mod', 'save_log', 'key_down', 'pad_down',
+                          'run_code', 'run_lab', 'build_examples', 'start_worker', 'build_editor', 'external_editor', 'save_file'}
     client = ast.parse(files['payload/ros2_ws/src/minecraft_robot_bridge/minecraft_robot_bridge/client.py'].decode())
     robot = next(node for node in client.body if isinstance(node, ast.ClassDef) and node.name == 'Robot')
     assert not {node.name for node in robot.body if isinstance(node, ast.FunctionDef)} & {'move', 'turn', 'drive', 'power', 'run'}
@@ -47,10 +49,14 @@ def verify(path):
     assert not any(node.text == 'ament_python' for node in package.findall('buildtool_depend'))
     urdf = ET.fromstring(files['payload/ros2_ws/src/minecraft_robot_bridge/urdf/robot.urdf'])
     assert len([link for link in urdf.findall('link') if link.attrib['name'].startswith('line_')]) == 1
+    mount = urdf.find("joint[@name='line_sensor_joint']/origin")
+    assert tuple(map(float, mount.get('xyz').split())) == (.70, 0., .13)
+    assert urdf.find("link[@name='line_sensor_link']/visual[@name='lens']") is not None
+    assert 'robot_studio/lidar_view.py' in files
     assert {'camera_optical_frame','laser_link'} <= {link.attrib['name'] for link in urdf.findall('link')}
     with zipfile.ZipFile(io.BytesIO(files['payload/rosrobot-studio.jar'])) as jar:
         assert jar.read('rosrobot.accesswidener').startswith(b'accessWidener v2 intermediary')
-        for cls in ('GameCamera','CameraLink','Perception','Course','RampBlock','RampModel'):
+        for cls in ('GameCamera','CameraLink','Perception','Course','LineTrack','RampBlock','RampModel'):
             assert jar.read('dev/rosrobot/'+cls+'.class')
         assert len(json.loads(jar.read('assets/rosrobot/blockstates/ramp.json'))['variants']) == 16
         assert json.loads(jar.read('fabric.mod.json'))['version'] == metadata['version']
