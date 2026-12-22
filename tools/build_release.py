@@ -53,10 +53,8 @@ def prepare(stage, jar):
         copy_clean(ROOT / 'studio' / name, stage / name)
     for name in ('run.sh', 'icon.svg'):
         shutil.copy2(ROOT / 'studio' / name, stage / name)
-    for name in ('help.md', 'physics.md'):
-        target = stage / 'docs' / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / 'docs' / name, target)
+    (stage/'docs').mkdir()
+    shutil.copy2(ROOT/'docs/help.md', stage/'docs/help.md')
     copy_clean(ROOT / 'ros2_ws/src/minecraft_robot_bridge', stage / 'payload/ros2_ws/src/minecraft_robot_bridge')
     shutil.copy2(jar, stage / 'payload/rosrobot-studio.jar')
     shutil.copy2(ROOT / 'ros2_ws/src/minecraft_robot_bridge/rviz/minecraft_robot.rviz', stage / 'payload/robot.rviz')
@@ -159,7 +157,7 @@ def standalone_zip(output, folder, packages):
                 archive.writestr(name, path.read_bytes().replace(b'\r\n', b'\n'))
 
 
-def build(output, jar=None, rebuild_mod=False, source_output=None):
+def build(output, jar=None, rebuild_mod=False, source_output=None, release_layout=False):
     with tempfile.TemporaryDirectory(prefix='robot-studio-release-') as temporary:
         work = Path(temporary)
         if rebuild_mod:
@@ -173,6 +171,10 @@ def build(output, jar=None, rebuild_mod=False, source_output=None):
             jar = mod / 'build/libs' / ('rosrobot-'+VERSION+'.jar')
         jar = jar or ROOT / 'mod/prebuilt' / ('rosrobot-'+VERSION+'.jar')
         validate_jar(jar)
+        if release_layout:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            mod_output = output.parent / ('rosrobot-'+VERSION+'.jar')
+            shutil.copy2(jar, mod_output)
         stage = work / 'app'
         stage.mkdir()
         prepare(stage, jar)
@@ -188,24 +190,47 @@ def build(output, jar=None, rebuild_mod=False, source_output=None):
     if source_output:
         artifacts.append(source_output)
     examples = output.parent / ('MinecraftRobotExamples-'+VERSION+'.zip')
-    bridge = output.parent / ('MinecraftRobotBridge-'+VERSION+'.zip')
+    extras = output.parent / 'extras' if release_layout else output.parent
+    bridge = extras / ('MinecraftRobotBridge-'+VERSION+'.zip')
     example_zip(examples)
     standalone_zip(bridge, 'robot_bridge', ['minecraft_robot_bridge'])
     artifacts.extend([examples,bridge])
+    if release_layout:
+        guide = output.parent/'START.md'
+        shutil.copyfile(ROOT/'docs/start.md', guide)
+        artifacts.extend([mod_output, guide])
     lines = []
     for artifact in artifacts:
         digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-        lines.append(digest+'  '+artifact.name)
+        relative = artifact.relative_to(output.parent).as_posix() if artifact.is_relative_to(output.parent) else artifact.name
+        lines.append(digest+'  '+relative)
         print(artifact)
     (output.parent / 'SHA256SUMS.txt').write_text('\n'.join(lines)+'\n', encoding='utf-8')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / 'dist' / ('MinecraftRobotStudio-'+VERSION+'.run'))
+    distribution = parser.add_mutually_exclusive_group()
+    distribution.add_argument('--output', type=Path)
+    distribution.add_argument('--release-dir', type=Path, help='Create a complete distribution including sources and a standalone bridge in extras/')
     parser.add_argument('--source-zip', type=Path)
     choices = parser.add_mutually_exclusive_group()
     choices.add_argument('--mod-jar', type=Path)
     choices.add_argument('--build-mod', action='store_true')
     args = parser.parse_args()
-    build(args.output.resolve(), args.mod_jar, args.build_mod, args.source_zip)
+    if args.release_dir:
+        if args.source_zip:
+            parser.error('--release-dir already includes a source archive')
+        folder = args.release_dir.resolve()
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        if folder.exists():
+            parser.error('Choose a new release directory: '+str(folder))
+        with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+            stage = Path(temp)/'release'
+            source = stage/'extras'/('MinecraftRobotStudio-'+VERSION+'-source.zip')
+            build(stage/('MinecraftRobotStudio-'+VERSION+'.run'), args.mod_jar, args.build_mod, source, release_layout=True)
+            stage.rename(folder)
+        print(folder)
+    else:
+        output = args.output or ROOT/'dist'/('MinecraftRobotStudio-'+VERSION+'.run')
+        build(output.resolve(), args.mod_jar, args.build_mod, args.source_zip)
