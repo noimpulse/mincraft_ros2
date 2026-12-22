@@ -17,7 +17,7 @@ body=raw[raw.index(marker)+len(marker):]
 if hashlib.sha256(body).hexdigest()!=sys.argv[2]:raise SystemExit('Повреждён установщик: контрольная сумма не совпадает')
 home=pathlib.Path.home()
 data=pathlib.Path(os.environ.get('XDG_DATA_HOME',str(home/'.local/share')))/'minecraft-robot-studio'
-dest=data/('app-2.3.0-'+sys.argv[2][:8]);dest.mkdir(parents=True,exist_ok=True)
+dest=data/('app-2.4.0-'+sys.argv[2][:8]);dest.mkdir(parents=True,exist_ok=True)
 with tarfile.open(fileobj=io.BytesIO(body),mode='r:gz') as tar:tar.extractall(dest,filter='data')
 bindir=home/'.local/bin';bindir.mkdir(parents=True,exist_ok=True)
 launcher=bindir/'minecraft-robot-studio'
