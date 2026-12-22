@@ -79,7 +79,48 @@ def verify(path):
     print('Installer SHA256:', hashlib.sha256(raw).hexdigest())
 
 
+def verify_distribution(folder):
+    version = (Path(__file__).resolve().parents[1]/'VERSION').read_text().strip()
+    base = f'MinecraftRobotStudio-{version}'
+    mod = f'rosrobot-{version}.jar'
+    examples = f'MinecraftRobotExamples-{version}.zip'
+    sources = 'extras/'+base+'-source.zip'
+    bridge = f'extras/MinecraftRobotBridge-{version}.zip'
+    expected = {base+'.run', mod, examples, sources, bridge, 'START.md'}
+    manifest = (folder/'SHA256SUMS.txt').read_text(encoding='utf-8').splitlines()
+    assert {line.split('  ', 1)[1] for line in manifest} == expected
+    assert {p.relative_to(folder).as_posix() for p in folder.rglob('*') if p.is_file()} == expected | {'SHA256SUMS.txt'}
+    for line in manifest:
+        digest, name = line.split('  ', 1)
+        assert hashlib.sha256((folder/name).read_bytes()).hexdigest() == digest, name
+    installer = folder/(base+'.run')
+    verify(installer)
+    body = installer.read_bytes().split(b'\n__ROBOT_STUDIO_PAYLOAD__\n',1)[1]
+    with tarfile.open(fileobj=io.BytesIO(body), mode='r:gz') as archive:
+        assert archive.extractfile('payload/rosrobot-studio.jar').read() == (folder/mod).read_bytes()
+    with zipfile.ZipFile(folder/sources) as archive:
+        assert archive.testzip() is None
+        assert archive.read('MinecraftRobotStudio/mod/prebuilt/'+mod) == (folder/mod).read_bytes()
+    with zipfile.ZipFile(folder/bridge) as archive:
+        assert archive.testzip() is None
+        assert 'robot_bridge/src/minecraft_robot_bridge/package.xml' in archive.namelist()
+    with zipfile.ZipFile(folder/examples) as archive:
+        assert archive.testzip() is None
+        launches = {name for name in archive.namelist() if name.endswith('.launch.py')}
+        folders = ('follow_line', 'maze', 'camera_lidar', 'observe', 'encoders')
+        assert launches == {f'robot_examples/{lesson}/start.launch.py' for lesson in folders}
+        for name in archive.namelist():
+            assert not name.endswith(('.sh','.bash','.pyc'))
+            if name.endswith('.py'):
+                ast.parse(archive.read(name).decode('utf-8'), filename=name)
+    print('PASS: distribution contents, checksums, mod copies, standalone bridge and five examples')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('installer', type=Path)
-    verify(parser.parse_args().installer)
+    parser.add_argument('path', type=Path, help='Installer file or final release directory')
+    path = parser.parse_args().path
+    if path.is_dir():
+        verify_distribution(path)
+    else:
+        verify(path)
