@@ -4,6 +4,10 @@
 
 В открытом мире Minecraft введите `/rosrobot spawn` или `/rosrobot line`. В Studio запустите мост на вкладке «Подключение» и оставьте окно открытым. Мост публикует данные игры в ROS 2.
 
+## Терминал Ubuntu
+
+Нажмите «Установить ROS 2 в систему» и откройте новое окно Bash. В текущем окне выполните `source /opt/ros/jazzy/setup.bash`.
+
 ## Рабочая область
 
 Эти команды подключают рабочую область Studio и выводят список узлов и топиков.
@@ -32,7 +36,7 @@ ros2 launch minecraft_robot_bridge robot.launch.py host:=auto port:=8765 namespa
 
 ## Пространство имён
 
-Используйте в ноде относительные имена. При пространстве имён `/lab/robot1` топик `scan` доступен как `/lab/robot1/scan`. Задайте одинаковое имя в мосте и программе. В игре нужного робота выбирает `/rosrobot select`.
+Используйте в ноде относительные имена. При пространстве имён `/lab/robot1` топик `scan` доступен как `/lab/robot1/scan`. Задайте одинаковое имя в мосте и программе. В игре нужного робота выбирает `/rosrobot select`. Для примера из ZIP выполните `ros2 launch ./start.launch.py namespace:=/lab/robot1` из его папки.
 
 ```bash
 python3 my_node.py --ros-args -r __ns:=/lab/robot1
@@ -112,23 +116,23 @@ python3 read_ticks.py --ros-args -r __ns:=/minecraft_robot
 
 ## Энкодеры и одометрия
 
-encoder_ticks • std_msgs/msg/Int64MultiArray. Четыре накопленных счётчика в порядке моторов. При движении назад показания уменьшаются. За оборот приходит 1024 отсчёта.
+- encoder_ticks (std_msgs/msg/Int64MultiArray) — четыре счётчика в порядке моторов. На оборот приходится 1024 отсчёта. При движении назад значения уменьшаются.
+- joint_states (sensor_msgs/msg/JointState) — углы в радианах и скорости в рад/с.
+- odom (nav_msgs/msg/Odometry) — положение, ориентация и скорость по энкодерам и IMU.
 
-Сохраните начальное значение N0. Путь качения одного колеса в метрах равен (N − N0) × 2π × 0,20 / 1024. При буксовании корпус проезжает меньше. После переноса на новый уровень снова снимите начальные значения.
-
-joint_states • sensor_msgs/msg/JointState. name содержит имена шарниров, position углы в радианах, velocity скорости в рад/с.
-
-odom • nav_msgs/msg/Odometry. pose.pose содержит оценку положения и ориентации, twist.twist — скорость. Мост оценивает путь и курс по колёсам, наклон по IMU. При пробуксовке оценка пути расходится с фактическим перемещением. При смене робота или попытки начало отсчёта обновляется.
+Запишите начальное значение N₀. Путь колеса в метрах равен (N − N₀) × 2π × 0,20 / 1024. При пробуксовке корпус проедет меньше. В начале каждой попытки заново считайте N₀.
 
 ## Датчик линии и бампер
 
-line_sensor • std_msgs/msg/Int32. Единственный нижний датчик расположен на 0,30 м впереди центра. data от 0 до 4095. Светлое покрытие даёт малое число, тёмное — большое. Значение −1 означает отсутствие поверхности. Проверяйте его до сравнения с порогом. Для своего покрытия измерьте оба цвета и выберите порог между ними.
+Датчик линии смотрит вниз по центру переднего бампера. В системе base_link он находится на 0,70 м впереди центра и на 0,13 м над полом.
 
-bumper • std_msgs/msg/Bool. true означает горизонтальное столкновение. Сигнал удерживается около 0,25 с. Для остановки запомните факт удара в своей программе и отправьте нули.
+line_sensor (std_msgs/msg/Int32) возвращает число от 0 до 4095. Чем темнее поверхность, тем больше число. Значение −1 означает, что под датчиком нет поверхности.
 
 ```bash
 ros2 topic echo /minecraft_robot/line_sensor
 ```
+
+bumper (std_msgs/msg/Bool) после удара о препятствие удерживает true около 0,25 с. Для остановки прекратите движение и отправьте четыре нуля.
 
 ## Фары и дальномер
 
@@ -142,50 +146,50 @@ front_range • sensor_msgs/msg/Range. Поле range содержит расс�
 
 ## Лидар и облако точек
 
-points • sensor_msgs/msg/PointCloud2 в laser_link. Девять слоёв от −20° до +20°, азимут через 1°, дальность до 16 м. В одном скане до 3240 попаданий. Поля x, y, z имеют тип FLOAT32 и измеряются в метрах. X направлен вперёд, Y влево, Z вверх. Лучи учитывают блоки и хитбоксы живых сущностей. Пустые возвраты пропускаются.
+points (sensor_msgs/msg/PointCloud2) содержит до 8192 точек в системе laser_link. Обзор по горизонтали 360°, по вертикали от −45° до +35°. Дальность до 16 м. Координаты в метрах, X направлен вперёд, Y влево, Z вверх. Лучи учитывают блоки и мобов.
 
-scan • sensor_msgs/msg/LaserScan. Центральный слой из 360 дальностей. ranges[180] смотрит вперёд, [270] влево, [90] вправо. Для пустого луча приходит inf. Угол луча i равен angle_min + i × angle_increment.
+В Studio можно вращать облако мышью или выбрать «Срез сверху». Для быстрого просмотра Studio рисует до 2048 точек. Полный скан доступен в RViz.
+
+scan (sensor_msgs/msg/LaserScan) — 360 расстояний в горизонтальной плоскости. В массиве ranges индекс 180 соответствует направлению вперёд, 90 — вправо, 270 — влево. Пустой луч даёт inf.
 
 ```python
-from sensor_msgs.msg import PointCloud2
 from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import PointCloud2
 
 self.create_subscription(PointCloud2, 'points', self.cloud, qos_profile_sensor_data)
 ```
 
-Пример разбора массива с учётом смещений полей и размера строки находится в maze_school/maze_school/perception.py.
-
 ## Камера
 
-camera/image_raw • sensor_msgs/msg/Image. Цвет RGB8. width и height задают размер, step задаёт число байт в строке. header.stamp содержит время кадра.
+Камера работает, пока есть подписчик. Для изображения из игры владелец мира или оператор с модом должен находиться рядом с роботом.
 
-camera/image_raw/compressed • sensor_msgs/msg/CompressedImage. Исходный JPEG игрового рендера или PNG без потерь. camera/camera_info • sensor_msgs/msg/CameraInfo. Матрицы k и p описывают проекцию. В camera_optical_frame ось Z смотрит вперёд, X вправо, Y вниз.
+- camera/image_raw (sensor_msgs/msg/Image) — RGB8. Поле step задаёт число байт в строке.
+- camera/image_raw/compressed (sensor_msgs/msg/CompressedImage) — JPEG до 10 кадров/с или PNG до 2 кадров/с.
+- camera/camera_info (sensor_msgs/msg/CameraInfo) — параметры проекции.
+- camera/source (std_msgs/msg/String) — minecraft для кадра из игры до 1920 × 1080 или server_fallback для серверного вида 128 × 72.
 
-camera/source • std_msgs/msg/String. minecraft означает рендер игрового клиента до 1920 × 1080. server_fallback означает упрощённый вид 128 × 72, доступный в image_raw. Для игрового качества нужен владелец мира или оператор с модом рядом с роботом. Съёмка включается при подписке.
+Чтобы включить PNG, выполните команду ниже. Для JPEG замените true на false.
 
 ```bash
 ros2 param set /minecraft_robot/bridge camera_lossless true
-ros2 topic echo /minecraft_robot/camera/source
 ```
 
-PNG запрашивается до 2 раз в секунду, JPEG до 10. Установите false для возврата к JPEG. Частота зависит от компьютера, скорости сети и игровых тиков.
+## IMU и время
 
-## IMU, время и координаты
+imu (sensor_msgs/msg/Imu) передаёт ориентацию в виде кватерниона, угловую скорость в рад/с и ускорение в м/с². На ровном полу в покое ускорение по Z около 9,81 м/с².
 
-imu • sensor_msgs/msg/Imu. orientation содержит кватернион x, y, z, w. angular_velocity измеряется в рад/с. linear_acceleration измеряется в м/с². На ровном полу в покое по Z ожидается около 9,81.
+Топик /clock передаёт игровое время. Для работы по нему задайте use_sim_time:=true. На паузе это время останавливается.
 
-/clock • rosgraph_msgs/msg/Clock. Игровое время. Параметр use_sim_time:=true позволяет узлу использовать его. На паузе игровое время замирает. Для контроля потери связи используйте монотонные часы.
+В RViz выберите odom в поле Fixed Frame. Топики /tf и /tf_static связывают корпус, колёса и датчики.
 
-/tf и /tf_static связывают odom, base_link, колёса и датчики. В RViz установите Fixed Frame в odom.
+## Трассы и финиш
 
-## Трассы и результат
+- course/type (std_msgs/msg/String) — free, maze или line.
+- course/level (std_msgs/msg/Int32) — уровень от 1 до 3. Вне лабиринта приходит 0.
+- course/state (std_msgs/msg/Int64MultiArray) — уровень, номер попытки и флаг завершения.
+- course/complete (std_msgs/msg/Bool) — true после финиша на линии или в последнем лабиринте.
 
-/rosrobot line создаёт трассу с чёрной полосой. /rosrobot maze создаёт три лабиринта. /rosrobot maze 2 начинает со второго. /rosrobot restart возвращает выбранного робота на старт. При перезапуске программы движения снова снимите исходные показания.
-
-course/type • std_msgs/msg/String. Значения free, maze, line.
-course/level • std_msgs/msg/Int32. Номер лабиринта от 1 до 3. Для линии и свободной езды приходит 0.
-course/state • std_msgs/msg/Int64MultiArray. Номер уровня, номер попытки и флаг завершения.
-course/complete • std_msgs/msg/Bool. true после финиша линии или последнего лабиринта. На финише мод останавливает робота до повтора.
+Для линии выполните `/rosrobot line`, для лабиринта — `/rosrobot maze`. Команда `/rosrobot restart` возвращает робота на старт.
 
 ## Профили QoS
 
@@ -201,9 +205,9 @@ ros2 topic echo /minecraft_robot/imu --qos-reliability best_effort
 ros2 topic echo /minecraft_robot/status
 ```
 
-## Создание своего пакета
+## Свой пакет ROS 2
 
-В отдельной рабочей области создайте пакет Python и соберите его
+Создайте и соберите пакет Python в отдельной рабочей области.
 
 ```bash
 source ~/.local/share/minecraft-robot-studio/workspace/robot_env.bash
