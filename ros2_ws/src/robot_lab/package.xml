@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>robot_lab</name><version>2.1.0</version>
+  <name>robot_lab</name><version>2.4.0</version>
   <description>ROS 2 classroom exercises for a four-wheel platform</description>
   <maintainer email="maintainer@example.com">Robot Lab</maintainer><license>MIT</license>
   <exec_depend>rclpy</exec_depend><exec_depend>std_msgs</exec_depend>
