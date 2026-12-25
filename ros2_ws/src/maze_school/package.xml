@@ -3,8 +3,9 @@
   <name>maze_school</name>
   <version>2.4.0</version>
   <description>Maze navigation and camera and lidar exercises</description>
-  <maintainer email="maintainer@example.com">Robot Studio</maintainer>
+  <maintainer email="131529515+noimpulse@users.noreply.github.com">noimpulse</maintainer>
   <license>MIT</license>
+  <url type="bugtracker">https://github.com/noimpulse/mincraft_ros2/issues</url>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>

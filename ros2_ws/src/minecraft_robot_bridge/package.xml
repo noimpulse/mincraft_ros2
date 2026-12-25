@@ -2,7 +2,9 @@
 <package format="3">
   <name>minecraft_robot_bridge</name><version>2.4.0</version>
   <description>Four-wheel Minecraft robot TCP bridge</description>
-  <maintainer email="maintainer@example.com">ROS Robot contributors</maintainer><license>MIT</license>
+  <maintainer email="131529515+noimpulse@users.noreply.github.com">noimpulse</maintainer>
+  <license>MIT</license>
+  <url type="bugtracker">https://github.com/noimpulse/mincraft_ros2/issues</url>
   <exec_depend>python3-pil</exec_depend>
   <exec_depend>rclpy</exec_depend><exec_depend>std_msgs</exec_depend>
   <exec_depend>builtin_interfaces</exec_depend>
