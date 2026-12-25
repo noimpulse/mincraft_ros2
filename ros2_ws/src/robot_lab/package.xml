@@ -3,7 +3,7 @@
   <name>robot_lab</name><version>2.4.0</version>
   <description>ROS 2 classroom exercises for a four-wheel platform</description>
   <maintainer email="131529515+noimpulse@users.noreply.github.com">noimpulse</maintainer>
-  <license>MIT</license>
+  <license>NOASSERTION</license>
   <url type="bugtracker">https://github.com/noimpulse/mincraft_ros2/issues</url>
   <exec_depend>rclpy</exec_depend><exec_depend>std_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend><exec_depend>launch_ros</exec_depend>
