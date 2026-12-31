@@ -2,7 +2,8 @@
   "schemaVersion": 1, "id": "rosrobot", "version": "2.4.0",
   "name": "ROS 2 Robot", "description": "Four independent wheel motors and simulated ROS sensors",
   "accessWidener": "rosrobot.accesswidener",
-  "environment": "*", "license": "MIT",
+  "environment": "*",
+  "contact": {"sources": "https://github.com/noimpulse/mincraft_ros2", "issues": "https://github.com/noimpulse/mincraft_ros2/issues"},
   "entrypoints": {"main": ["dev.rosrobot.RosRobotMod"], "client": ["dev.rosrobot.RobotClient"]},
   "depends": {"fabricloader": ">=0.20.0", "minecraft": "1.20.1", "java": ">=27", "fabric-api": "*"}
 }

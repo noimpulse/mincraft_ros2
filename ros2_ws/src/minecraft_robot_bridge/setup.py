@@ -10,6 +10,6 @@ setup(
     install_requires=['setuptools'], zip_safe=True,
     maintainer='noimpulse', maintainer_email='131529515+noimpulse@users.noreply.github.com',
     project_urls={'Issues': 'https://github.com/noimpulse/mincraft_ros2/issues'},
-    description='Minecraft ROS 2 bridge', license='MIT',
+    description='Minecraft ROS 2 bridge',
     entry_points={'console_scripts': ['bridge = minecraft_robot_bridge.bridge:main']},
 )
