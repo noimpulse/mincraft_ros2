@@ -15,6 +15,9 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 
+VERSION = (Path(__file__).resolve().parents[1] / 'VERSION').read_text(encoding='utf-8').strip()
+
+
 def verify(path):
     raw = path.read_bytes()
     marker = b'\n__ROBOT_STUDIO_PAYLOAD__\n'
@@ -29,7 +32,7 @@ def verify(path):
             assert not set(name.parts) & {'tools', 'tests', 'test', '.gradle', '__pycache__'}, 'Developer debris in runtime'
             files[str(name)] = archive.extractfile(member).read()
     metadata = json.loads(files['release.json'])
-    assert metadata['version'] == '2.4.0'
+    assert metadata['version'] == VERSION
     assert metadata['motor_interface'] == 'encoder_velocity' and metadata['darkness_adc'] == [0, 4095]
     assert not any(name.startswith('examples/') for name in files)
     assert not any('/maze_school/' in name or '/robot_lab/' in name for name in files)
@@ -80,7 +83,7 @@ def verify(path):
 
 
 def verify_distribution(folder):
-    version = (Path(__file__).resolve().parents[1]/'VERSION').read_text().strip()
+    version = VERSION
     base = f'MinecraftRobotStudio-{version}'
     mod = f'rosrobot-{version}.jar'
     examples = f'MinecraftRobotExamples-{version}.zip'

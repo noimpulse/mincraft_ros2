@@ -13,6 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
@@ -38,11 +39,34 @@ def copy_clean(source, destination, tests=False):
         shutil.copy2(path, target)
 
 
+def validate_packages():
+    for name in ('minecraft_robot_bridge', 'robot_lab', 'maze_school'):
+        folder = ROOT / 'ros2_ws/src' / name
+        manifest = ET.parse(folder / 'package.xml')
+        # Inspect the setup() literals without running any packaging code.
+        source = (folder / 'setup.py').read_text(encoding='utf-8')
+        calls = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Name) and node.func.id == 'setup']
+        if len(calls) != 1:
+            raise ValueError(f'{name}/setup.py must have one setup() call')
+        fields = {kw.arg: kw.value.value for kw in calls[0].keywords if isinstance(kw.value, ast.Constant)}
+        for key, expected in [('name', name), ('version', VERSION)]:
+            if manifest.findtext(key) != expected or fields.get(key) != expected:
+                raise ValueError(f'{name}: expected {key}={expected} in package.xml and setup.py')
+        email = manifest.find('maintainer').get('email', '')
+        if not email or email.endswith('@example.com') or fields.get('maintainer_email') != email:
+            raise ValueError(f'{name}: check maintainer email in package.xml and setup.py')
+
+
 def validate_jar(path):
     with zipfile.ZipFile(path) as archive:
         manifest = json.loads(archive.read('fabric.mod.json'))
         if manifest['id'] != 'rosrobot' or manifest['version'] != VERSION:
             raise ValueError('The bundled production mod must match release '+VERSION)
+        source = json.loads((ROOT / 'mod/src/main/resources/fabric.mod.json').read_text(encoding='utf-8'))
+        for key in ('id', 'version', 'contact', 'license'):
+            if manifest.get(key) != source.get(key):
+                raise ValueError(f'JAR and fabric.mod.json disagree on {key}')
         robot = archive.read('dev/rosrobot/RobotEntity.class')
         if b'net/minecraft/class_1297' not in robot or b'force_dynamics' not in robot:
             raise ValueError('Expected an intermediary production JAR with force dynamics')
@@ -158,6 +182,7 @@ def standalone_zip(output, folder, packages):
 
 
 def build(output, jar=None, rebuild_mod=False, source_output=None, release_layout=False):
+    validate_packages()
     with tempfile.TemporaryDirectory(prefix='robot-studio-release-') as temporary:
         work = Path(temporary)
         if rebuild_mod:
