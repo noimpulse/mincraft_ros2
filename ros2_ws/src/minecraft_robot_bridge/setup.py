@@ -8,7 +8,8 @@ setup(
                 ('share/minecraft_robot_bridge/urdf', glob('urdf/*.urdf')),
                 ('share/minecraft_robot_bridge/rviz', glob('rviz/*.rviz'))],
     install_requires=['setuptools'], zip_safe=True,
-    maintainer='ROS Robot contributors', maintainer_email='maintainer@example.com',
+    maintainer='noimpulse', maintainer_email='131529515+noimpulse@users.noreply.github.com',
+    project_urls={'Issues': 'https://github.com/noimpulse/mincraft_ros2/issues'},
     description='Minecraft ROS 2 bridge', license='MIT',
     entry_points={'console_scripts': ['bridge = minecraft_robot_bridge.bridge:main']},
 )

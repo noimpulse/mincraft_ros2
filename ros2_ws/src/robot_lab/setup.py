@@ -1,6 +1,8 @@
 from setuptools import setup
 
 setup(name='robot_lab', version='2.4.0', packages=['robot_lab'],
+      maintainer='noimpulse', maintainer_email='131529515+noimpulse@users.noreply.github.com',
+      project_urls={'Issues': 'https://github.com/noimpulse/mincraft_ros2/issues'},
       data_files=[
           ('share/ament_index/resource_index/packages', ['resource/robot_lab']),
           ('share/robot_lab', ['package.xml']),
