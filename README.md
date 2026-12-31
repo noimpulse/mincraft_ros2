@@ -2,6 +2,12 @@
 
 Это учебный симулятор четырёхколёсного робота. Робот ездит по миру Minecraft, а алгоритм управления можно писать в обычных узлах ROS 2 на Python или C++. Например, можно задать скорость каждому колесу, посмотреть, сколько отсчётов набрали энкодеры, и решить, когда начинать торможение. В RViz видно, какие препятствия заметил лидар.
 
+## Что скачать
+
+В [последнем релизе](https://github.com/noimpulse/mincraft_ros2/releases/latest) возьмите `rosrobot-*.jar` для Minecraft и `MinecraftRobotStudio-*.run` для Ubuntu. Для занятий скачайте ещё `MinecraftRobotExamples-*.zip`. Все три файла должны быть одной версии. Отдельный архив `MinecraftRobotBridge` нужен только для работы без Studio.
+
+[Сообщить об ошибке](https://github.com/noimpulse/mincraft_ros2/issues) можно в GitHub Issues. Приложите версию мода, версию Studio и последние строки журнала моста.
+
 ## Как запустить
 
 Для игры нужны Minecraft Java 1.20.1, профиль Fabric с Loader 0.20.0, Fabric API и Java 27. Studio и ROS 2 Jazzy работают в Ubuntu 24.04, в том числе в WSL 2. Minecraft может быть запущен на Windows или на другом компьютере.

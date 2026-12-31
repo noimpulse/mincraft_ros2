@@ -2,6 +2,14 @@
 
 Команды ниже рассчитаны на Ubuntu или WSL и запускаются из корня репозитория.
 
+## Версии и контакты
+
+Номер выпуска задаёт файл `VERSION`. Мод, Studio и пакеты `minecraft_robot_bridge`, `robot_lab`, `maze_school` выходят вместе. Даже если код упражнения не менялся, версия его пакета указывает, с каким выпуском его проверяли.
+
+Перед выпуском обновите `VERSION`, версии в `package.xml` и `setup.py` трёх пакетов, а также `mod/src/main/resources/fabric.mod.json`. Обновите JAR в `mod/prebuilt/`. Сборщик сверяет версии, контакты пакетов и метаданные мода до упаковки.
+
+В `package.xml` обязательное поле лицензии содержит `NOASSERTION`. Лицензия проекта не указана. Для связи используйте [GitHub Issues](https://github.com/noimpulse/mincraft_ros2/issues). Адрес GitHub в метаданных служит идентификатором сопровождающего.
+
 ## Упаковка установщика
 
 Для упаковки готового мода из `mod/prebuilt/` достаточно Python 3.10 или новее.
@@ -36,6 +44,7 @@ python3 tools/build_release.py --build-mod --output dist/MinecraftRobotStudio-2.
 ```bash
 python3 -m unittest discover -s studio/tests -v
 PYTHONPATH=ros2_ws/src/minecraft_robot_bridge python3 -m unittest discover -s ros2_ws/src/minecraft_robot_bridge/test -v
+PYTHONPATH=ros2_ws/src/maze_school python3 -m unittest discover -s ros2_ws/src/maze_school/test -v
 ```
 
 Чтобы проверить физику отдельно от Gradle, скомпилируйте четыре Java-файла.
