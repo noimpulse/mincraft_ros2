@@ -1,6 +1,6 @@
 from setuptools import setup
 
-setup(name='robot_lab', version='2.1.0', packages=['robot_lab'],
+setup(name='robot_lab', version='2.4.0', packages=['robot_lab'],
       data_files=[
           ('share/ament_index/resource_index/packages', ['resource/robot_lab']),
           ('share/robot_lab', ['package.xml']),
